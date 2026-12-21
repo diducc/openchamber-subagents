@@ -75,15 +75,28 @@ jobs:
             echo "A PR for $tag already exists (or was reviewed)"
             exit 0
           fi
+          # Repo GITHUB_TOKEN cannot modify workflow files. Keep this fork's
+          # workflow directory exactly as it is on main, while preserving the
+          # upstream release commit in the history of the proposed branch.
           if git ls-remote --exit-code origin "refs/heads/$branch" >/dev/null; then
-            remote_sha="$(git ls-remote origin "refs/heads/$branch" | cut -f1)"
-            if [[ "$remote_sha" != "$sha" ]]; then
-              echo "Existing branch has different contents; leaving it untouched." >&2
-              exit 1
-            fi
+            git fetch origin "refs/heads/$branch"
+            git merge-base --is-ancestor "$sha" FETCH_HEAD
+            git diff --exit-code origin/main FETCH_HEAD -- .github/workflows
+            git diff --exit-code "$sha" FETCH_HEAD -- . ':!.github/workflows'
           else
-            git push origin "$sha:refs/heads/$branch"
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git switch --detach "$sha"
+            git rm -r --ignore-unmatch .github/workflows
+            git checkout origin/main -- .github/workflows
+            git add -A -- .github/workflows
+            if ! git diff --cached --quiet; then
+              git commit -m "ci: preserve fork workflows for $tag"
+            fi
+            git diff --exit-code origin/main HEAD -- .github/workflows
+            git diff --exit-code "$sha" HEAD -- . ':!.github/workflows'
+            git push origin "HEAD:refs/heads/$branch"
           fi
           gh pr create --base main --head "$branch" --draft \
             --title "Sync OpenChamber $tag" \
-            --body "Upstream stable release: https://github.com/openchamber/openchamber/releases/tag/$tag. Review conflicts and test the VS Code extension before merging. Do not squash: use a merge commit to preserve upstream ancestry."
+            --body "Upstream stable release: https://github.com/openchamber/openchamber/releases/tag/$tag. The fork workflow files are preserved; their upstream versions are not imported automatically. Review conflicts and test the VS Code extension before merging. Do not squash: use a merge commit to preserve upstream ancestry."

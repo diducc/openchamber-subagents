@@ -1,0 +1,57 @@
+name: Sync upstream stable
+on:
+  schedule:
+    - cron: '17 6 * * *'
+  workflow_dispatch:
+permissions:
+  contents: write
+  pull-requests: write
+concurrency:
+  group: sync-upstream-stable
+  cancel-in-progress: false
+jobs:
+  sync:
+    if: github.repository == 'diducc/openchamber-subagents' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Propose latest stable release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="$(gh api repos/openchamber/openchamber/releases/latest --jq .tag_name)"
+          if [[ ! "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Unexpected release tag: $tag" >&2
+            exit 1
+          fi
+          git fetch --no-tags https://github.com/openchamber/openchamber.git "refs/tags/$tag"
+          sha="$(git rev-parse 'FETCH_HEAD^{commit}')"
+          git merge-base HEAD "$sha" >/dev/null
+          if git merge-base --is-ancestor "$sha" HEAD; then
+            echo "$tag already integrated"
+            exit 0
+          fi
+          branch="upstream-stable/$tag"
+          if [[ "$(gh pr list --state all --head "$branch" --base main --json number --jq length)" != 0 ]]; then
+            echo "A PR for $tag already exists (or was reviewed)"
+            exit 0
+          fi
+          if git ls-remote --exit-code origin "refs/heads/$branch" >/dev/null; then
+            remote_sha="$(git ls-remote origin "refs/heads/$branch" | cut -f1)"
+            if [[ "$remote_sha" != "$sha" ]]; then
+              echo "Existing branch has different contents; leaving it untouched." >&2
+              exit 1
+            fi
+          else
+            git push origin "$sha:refs/heads/$branch"
+          fi
+          gh pr create --base main --head "$branch" --draft \
+            --title "Sync OpenChamber $tag" \
+            --body "Upstream stable release: https://github.com/openchamber/openchamber/releases/tag/$tag. Review conflicts and test the VS Code extension before merging. Do not squash: use a merge commit to preserve upstream ancestry."

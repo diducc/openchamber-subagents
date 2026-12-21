@@ -33,7 +33,39 @@ jobs:
           fi
           git fetch --no-tags https://github.com/openchamber/openchamber.git "refs/tags/$tag"
           sha="$(git rev-parse 'FETCH_HEAD^{commit}')"
-          git merge-base HEAD "$sha" >/dev/null
+          # This repository was originally imported from a source snapshot.
+          # Link the verified upstream baseline once, on a review branch only.
+          baseline=513d20ed58be06d5ad89b11576395fa4c3596a65
+          if ! git merge-base HEAD "$sha" >/dev/null; then
+            branch=upstream-history-bootstrap
+            if [[ "$(gh pr list --state all --head "$branch" --base main --json number --jq length)" != 0 ]]; then
+              echo "Waiting for the history bootstrap PR to be merged with a merge commit"
+              exit 0
+            fi
+            git merge-base --is-ancestor "$baseline" "$sha"
+            if git ls-remote --exit-code origin "refs/heads/$branch" >/dev/null; then
+              echo "Using existing bootstrap branch; checking its contents"
+              git fetch origin "refs/heads/$branch"
+              git merge-base --is-ancestor "$baseline" FETCH_HEAD
+            else
+              git switch -c "$branch"
+              git config user.name "github-actions[bot]"
+              git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+              git merge --allow-unrelated-histories -s ours --no-edit "$baseline"
+              git diff --exit-code origin/main HEAD --
+              printf '%s\n' '# Upstream synchronization' '' \
+                'The original source snapshot was based on upstream commit 513d20ed58be06d5ad89b11576395fa4c3596a65 (OpenChamber 2.10.2 plus subsequent fixes).' \
+                'The bootstrap merge links its history while retaining every existing file. Merge this PR using Create a merge commit, never squash or rebase.' \
+                'Subsequent stable releases are proposed as draft pull requests by Sync upstream stable. Review conflicts and test before merging.' > UPSTREAM_SYNC.md
+              git add UPSTREAM_SYNC.md
+              git commit -m "docs: record upstream sync baseline"
+              git push origin "HEAD:refs/heads/$branch"
+            fi
+            gh pr create --base main --head "$branch" --draft \
+              --title "Link upstream history without changing fork code" \
+              --body "Connect the original OpenChamber snapshot to its verified upstream baseline. No existing source files are changed. Use Create a merge commit (not squash or rebase); future stable releases can then be proposed automatically. Review this one-time setup before merging."
+            exit 0
+          fi
           if git merge-base --is-ancestor "$sha" HEAD; then
             echo "$tag already integrated"
             exit 0

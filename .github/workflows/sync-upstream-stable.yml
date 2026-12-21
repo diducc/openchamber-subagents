@@ -1,0 +1,102 @@
+name: Sync upstream stable
+on:
+  schedule:
+    - cron: '17 6 * * *'
+  workflow_dispatch:
+permissions:
+  contents: write
+  pull-requests: write
+concurrency:
+  group: sync-upstream-stable
+  cancel-in-progress: false
+jobs:
+  sync:
+    if: github.repository == 'diducc/openchamber-subagents' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Propose latest stable release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="$(gh api repos/openchamber/openchamber/releases/latest --jq .tag_name)"
+          if [[ ! "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Unexpected release tag: $tag" >&2
+            exit 1
+          fi
+          git fetch --no-tags https://github.com/openchamber/openchamber.git "refs/tags/$tag"
+          sha="$(git rev-parse 'FETCH_HEAD^{commit}')"
+          # This repository was originally imported from a source snapshot.
+          # Link the verified upstream baseline once, on a review branch only.
+          baseline=513d20ed58be06d5ad89b11576395fa4c3596a65
+          if ! git merge-base HEAD "$sha" >/dev/null; then
+            branch=upstream-history-bootstrap
+            if [[ "$(gh pr list --state all --head "$branch" --base main --json number --jq length)" != 0 ]]; then
+              echo "Waiting for the history bootstrap PR to be merged with a merge commit"
+              exit 0
+            fi
+            git merge-base --is-ancestor "$baseline" "$sha"
+            if git ls-remote --exit-code origin "refs/heads/$branch" >/dev/null; then
+              echo "Using existing bootstrap branch; checking its contents"
+              git fetch origin "refs/heads/$branch"
+              git merge-base --is-ancestor "$baseline" FETCH_HEAD
+            else
+              git switch -c "$branch"
+              git config user.name "github-actions[bot]"
+              git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+              git merge --allow-unrelated-histories -s ours --no-edit "$baseline"
+              git diff --exit-code origin/main HEAD --
+              printf '%s\n' '# Upstream synchronization' '' \
+                'The original source snapshot was based on upstream commit 513d20ed58be06d5ad89b11576395fa4c3596a65 (OpenChamber 2.10.2 plus subsequent fixes).' \
+                'The bootstrap merge links its history while retaining every existing file. Merge this PR using Create a merge commit, never squash or rebase.' \
+                'Subsequent stable releases are proposed as draft pull requests by Sync upstream stable. Review conflicts and test before merging.' > UPSTREAM_SYNC.md
+              git add UPSTREAM_SYNC.md
+              git commit -m "docs: record upstream sync baseline"
+              git push origin "HEAD:refs/heads/$branch"
+            fi
+            gh pr create --base main --head "$branch" --draft \
+              --title "Link upstream history without changing fork code" \
+              --body "Connect the original OpenChamber snapshot to its verified upstream baseline. No existing source files are changed. Use Create a merge commit (not squash or rebase); future stable releases can then be proposed automatically. Review this one-time setup before merging."
+            exit 0
+          fi
+          if git merge-base --is-ancestor "$sha" HEAD; then
+            echo "$tag already integrated"
+            exit 0
+          fi
+          branch="upstream-stable/$tag"
+          if [[ "$(gh pr list --state all --head "$branch" --base main --json number --jq length)" != 0 ]]; then
+            echo "A PR for $tag already exists (or was reviewed)"
+            exit 0
+          fi
+          # Repo GITHUB_TOKEN cannot modify workflow files. Keep this fork's
+          # workflow directory exactly as it is on main, while preserving the
+          # upstream release commit in the history of the proposed branch.
+          if git ls-remote --exit-code origin "refs/heads/$branch" >/dev/null; then
+            git fetch origin "refs/heads/$branch"
+            git merge-base --is-ancestor "$sha" FETCH_HEAD
+            git diff --exit-code origin/main FETCH_HEAD -- .github/workflows
+            git diff --exit-code "$sha" FETCH_HEAD -- . ':!.github/workflows'
+          else
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git switch --detach "$sha"
+            git rm -r --ignore-unmatch .github/workflows
+            git checkout origin/main -- .github/workflows
+            git add -A -- .github/workflows
+            if ! git diff --cached --quiet; then
+              git commit -m "ci: preserve fork workflows for $tag"
+            fi
+            git diff --exit-code origin/main HEAD -- .github/workflows
+            git diff --exit-code "$sha" HEAD -- . ':!.github/workflows'
+            git push origin "HEAD:refs/heads/$branch"
+          fi
+          gh pr create --base main --head "$branch" --draft \
+            --title "Sync OpenChamber $tag" \
+            --body "Upstream stable release: https://github.com/openchamber/openchamber/releases/tag/$tag. The fork workflow files are preserved; their upstream versions are not imported automatically. Review conflicts and test the VS Code extension before merging. Do not squash: use a merge commit to preserve upstream ancestry."

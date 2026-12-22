@@ -1,15 +1,14 @@
 {
-  "name": "openchamber",
-  "displayName": "OpenChamber",
-  "description": "%extension.description%",
-  "version": "2.10.2",
-  "publisher": "fedaykindev",
-  "private": true,
+  "name": "diducc-agent-center",
+  "displayName": "Diducc Agent Center",
+  "description": "Monitor AI coding agents, subagents, sessions and live activity in VS Code. Unofficial OpenChamber fork.",
+  "version": "0.1.0",
+  "publisher": "diducc",
+  "private": false,
   "repository": {
     "type": "git",
-    "url": "https://github.com/openchamber/openchamber.git"
+    "url": "https://github.com/diducc/openchamber-subagents.git"
   },
-  "qna": "https://discord.gg/ZYRSdnwwKA",
   "license": "MIT",
   "engines": {
     "vscode": "^1.85.0"
@@ -20,6 +19,9 @@
     "Other"
   ],
   "keywords": [
+    "agent monitor",
+    "subagents",
+    "agent control center",
     "ai",
     "claude",
     "gpt",
@@ -389,5 +391,9 @@
     "react-dom": "^19.1.1",
     "yaml": "^2.8.1",
     "zod": "^4.3.6"
+  },
+  "homepage": "https://github.com/diducc/openchamber-subagents",
+  "bugs": {
+    "url": "https://github.com/diducc/openchamber-subagents/issues"
   }
 }

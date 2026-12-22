@@ -9,3 +9,6 @@ vite.config.ts
 *.map
 **/*.ts
 !dist/**
+
+# Do not ship unrelated artifacts
+*.vsix

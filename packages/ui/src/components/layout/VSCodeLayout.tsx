@@ -59,6 +59,8 @@ export const VSCodeLayout: React.FC = () => {
   const { t } = useI18n();
   const runtimeApis = useRuntimeAPIs();
   const isAgentControlCenterOpen = useAgentControlCenterStore((state) => state.isOpen);
+  const isAgentControlCenterFullscreen = useAgentControlCenterStore((state) => state.isOpen && state.isFullscreen);
+  const toggleAgentControlCenterFullscreen = useAgentControlCenterStore((state) => state.toggleFullscreen);
   const closeAgentControlCenter = useAgentControlCenterStore((state) => state.closeControlCenter);
   const AgentControlCenterOverlay = useOnDemandComponent(isAgentControlCenterOpen, loadAgentControlCenter, closeAgentControlCenter);
   useUpdatePolling();
@@ -390,6 +392,8 @@ export const VSCodeLayout: React.FC = () => {
   }, []);
 
   const usesExpandedLayout = containerWidth >= EXPANDED_LAYOUT_THRESHOLD;
+  const hasChatSurface = viewMode === 'editor' || (!showSessionsOnly && (usesExpandedLayout || currentView === 'chat'));
+  const showAgentFullscreen = isAgentControlCenterOpen && (isAgentControlCenterFullscreen || !hasChatSurface);
 
   React.useEffect(() => {
     if (usesExpandedLayout && currentView === 'sessions' && viewMode === 'sidebar' && !showSessionsOnly) {
@@ -421,14 +425,14 @@ export const VSCodeLayout: React.FC = () => {
   return (
     <>
       <div ref={containerRef} className="h-full w-full bg-background text-foreground flex flex-col">
-      {isAgentControlCenterOpen && AgentControlCenterOverlay ? (
+      {showAgentFullscreen && AgentControlCenterOverlay ? (
         <div className="min-h-0 flex-1 overflow-hidden">
           <ErrorBoundary>
-            <AgentControlCenterOverlay onClose={closeAgentControlCenter} />
+            <AgentControlCenterOverlay onClose={closeAgentControlCenter} fullscreen onToggleFullscreen={hasChatSurface ? toggleAgentControlCenterFullscreen : undefined} />
           </ErrorBoundary>
         </div>
       ) : null}
-      <div className={cn('min-h-0 flex-1 flex flex-col', isAgentControlCenterOpen && 'hidden')}>
+      <div className={cn('min-h-0 flex-1 flex flex-col', showAgentFullscreen && 'hidden')}>
       {viewMode === 'editor' ? (
         <div className="flex flex-col h-full">
           <VSCodeHeader
@@ -437,7 +441,7 @@ export const VSCodeLayout: React.FC = () => {
             showContextUsage
             enableSessionSwitcher
           />
-          <VSCodeChatArea active={!runOverviewKey && !isAgentControlCenterOpen} />
+          <VSCodeChatArea active={!runOverviewKey && !showAgentFullscreen} />
         </div>
       ) : showSessionsOnly ? sessionsList : usesExpandedLayout ? (
         <div className="flex h-full">
@@ -478,7 +482,7 @@ export const VSCodeLayout: React.FC = () => {
               showContextUsage
               enableSessionSwitcher
             />
-            <VSCodeChatArea active={currentView === 'chat' && !runOverviewKey && !isAgentControlCenterOpen} />
+            <VSCodeChatArea active={currentView === 'chat' && !runOverviewKey && !showAgentFullscreen} />
           </div>
         </div>
       ) : (
@@ -494,7 +498,7 @@ export const VSCodeLayout: React.FC = () => {
               showContextUsage
               enableSessionSwitcher
             />
-            <VSCodeChatArea active={currentView === 'chat' && !runOverviewKey && !isAgentControlCenterOpen} />
+            <VSCodeChatArea active={currentView === 'chat' && !runOverviewKey && !showAgentFullscreen} />
           </div>
         </>
       )}
@@ -507,14 +511,21 @@ export const VSCodeLayout: React.FC = () => {
 };
 
 const VSCodeChatArea: React.FC<{ active: boolean }> = ({ active }) => {
+  const { t } = useI18n();
   const runOverviewOpen = useUIStore((state) => state.runOverviewKey !== null);
   const reserved = useRightSlotStore((state) => state.workStatusReserved);
+  const dockOpen = useAgentControlCenterStore((state) => state.isOpen && !state.isFullscreen);
+  const closeDock = useAgentControlCenterStore((state) => state.closeControlCenter);
+  const toggleFullscreen = useAgentControlCenterStore((state) => state.toggleFullscreen);
+  const fits = useUIStore((state) => state.workStatusPanelFits);
+  const AgentDock = useOnDemandComponent(dockOpen, loadAgentControlCenter, closeDock);
+  const floatingDock = dockOpen && (!fits || runOverviewOpen);
   const layoutAnimationMs = useLayoutAnimationMs();
   React.useEffect(() => {
     setChatCovered(runOverviewOpen);
     return () => setChatCovered(false);
   }, [runOverviewOpen]);
-  const column = reserved && !runOverviewOpen;
+  const column = (reserved || (dockOpen && fits)) && !runOverviewOpen;
   const columnRef = React.useRef(column);
   React.useLayoutEffect(() => {
     if (columnRef.current === column) return;
@@ -531,14 +542,21 @@ const VSCodeChatArea: React.FC<{ active: boolean }> = ({ active }) => {
         <ErrorBoundary><RunOverview /></ErrorBoundary>
       </div>
       <div
-        className="relative h-full shrink-0 overflow-clip transition-[width] motion-reduce:transition-none"
+        className={cn('h-full shrink-0 overflow-clip transition-[width] motion-reduce:transition-none', floatingDock ? 'pointer-events-none absolute inset-y-0 inset-e-0 z-30 max-w-full' : 'relative')}
         style={{
-          width: column ? WORK_STATUS_COLUMN_WIDTH : 0,
+          width: column || floatingDock ? WORK_STATUS_COLUMN_WIDTH : 0,
           transitionDuration: `${layoutAnimationMs}ms`,
           transitionTimingFunction: LAYOUT_ANIMATION_EASING,
         }}
       >
-        <div ref={setWorkStatusHost} className={cn('absolute inset-y-0 inset-e-0 flex', runOverviewOpen && 'invisible')} />
+        <div className={cn('absolute inset-y-0 inset-e-0 flex flex-col', dockOpen && 'w-full')}>
+          <div ref={setWorkStatusHost} className={cn('flex min-h-0', dockOpen ? 'max-h-[45%] flex-col [&>*]:pointer-events-auto' : 'h-full', runOverviewOpen && 'invisible')} />
+          {dockOpen && AgentDock ? (
+            <aside aria-label={t('agentControlCenter.title')} data-agent-center-dock="" className="oc-panel-edge pointer-events-auto relative ms-1 me-1.5 mb-2 flex min-h-0 h-[55%] flex-col overflow-hidden rounded-[calc(10px*var(--oc-corners,1))] bg-background">
+              <ErrorBoundary><AgentDock onClose={closeDock} onToggleFullscreen={toggleFullscreen} /></ErrorBoundary>
+            </aside>
+          ) : null}
+        </div>
       </div>
     </div>
   );

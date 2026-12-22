@@ -1,5 +1,5 @@
 {
-  "extension.description": "Monitor AI agents, subagents, sessions, and live activity in VS Code. Based on OpenChamber.",
+  "extension.description": "AI coding assistant powered by OpenCode",
   "views.chat.name": "Chat",
   "command.openSidebar.title": "Open Sidebar",
   "command.focusChat.title": "Focus Chat",

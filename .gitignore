@@ -84,3 +84,6 @@ artifacts/
 # TypeScript build-mode caches: UI declarations for project references
 packages/ui/.tsbuild/
 *.tsbuildinfo
+
+# Local Marketplace packaging outputs
+/marketplace-output/

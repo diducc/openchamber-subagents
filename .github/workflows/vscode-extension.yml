@@ -1,43 +1,63 @@
-name: Publish Diducc Agent Center
+name: Diducc Agent Center VSIX
 
 on:
+  pull_request:
   workflow_dispatch:
-  push:
-    tags:
-      - 'agent-center-v*'
+    inputs:
+      version:
+        description: Stable Marketplace version (MAJOR.MINOR.PATCH)
+        required: true
+        default: '0.1.0'
+        type: string
+      publish:
+        description: Publish to Marketplace (only after explicit approval)
+        required: true
+        default: false
+        type: boolean
 
 permissions:
   contents: read
 
 jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ inputs.version || '0.1.0' }}
+      NODE_OPTIONS: --max-old-space-size=6144
+      VITE_DIDUCC_AGENT_CENTER: 'true'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.5'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.24.0'
+      - run: bun install --frozen-lockfile
+      - run: bun run vscode:build
+      - run: node marketplace/package.mjs "$VERSION"
+      - run: python3 marketplace/verify.py "$VERSION"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: diducc-agent-center-vsix
+          path: marketplace-output/*.vsix
+          if-no-files-found: error
+
   publish:
-    if: github.repository == 'diducc/openchamber-subagents'
+    needs: build
+    if: github.repository == 'diducc/openchamber-subagents' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.publish == true
     runs-on: ubuntu-latest
     permissions:
       contents: read
       id-token: write
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-      - name: Setup Bun
-        uses: oven-sh/setup-bun@v2
+      - uses: actions/setup-node@v4
         with:
-          bun-version: '1.4.5'
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: '26'
-      - name: Install dependencies
-        run: bun install --frozen-lockfile
-      - name: Build VS Code extension
-        run: bun run --cwd packages/vscode build
-      - name: Package VSIX
-        run: cd packages/vscode && bunx vsce package --no-dependencies
-      - name: Upload VSIX artifact
-        uses: actions/upload-artifact@v4
+          node-version: '24.24.0'
+      - uses: actions/download-artifact@v4
         with:
           name: diducc-agent-center-vsix
-          path: packages/vscode/*.vsix
-      - name: Publish to VS Code Marketplace with OIDC
-        if: startsWith(github.ref, 'refs/tags/agent-center-v')
-        run: cd packages/vscode && bunx vsce publish --oidc --no-dependencies
+          path: marketplace-output
+      - run: npx --yes @vscode/vsce@4.1.1 publish --oidc --packagePath marketplace-output/*.vsix

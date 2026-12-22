@@ -49,6 +49,17 @@ export const OpenChamberLogo: React.FC<OpenChamberLogoProps> = ({
     return index === litTier ? ART.tierLit[index] : ART.tierRest[index];
   };
 
+  if (import.meta.env.VITE_DIDUCC_AGENT_CENTER === 'true') {
+    return (
+      <svg width={width} height={height} viewBox="0 0 256 256" fill="none" xmlns="http://www.w3.org/2000/svg" className={className} role="img" aria-label="Diducc Agent Center">
+        <rect x="4" y="4" width="248" height="248" rx="56" fill="#141B2D" />
+        <path d="M66 70h56a58 58 0 0 1 0 116H66z" stroke="#E8F0FF" strokeWidth="18" strokeLinejoin="round" />
+        <path d="M66 128h55m0 0 58-43m-58 43 58 43" stroke="#64E5CB" strokeWidth="13" strokeLinecap="round" strokeLinejoin="round" />
+        <g fill="#64E5CB"><circle cx="121" cy="128" r="13" /><circle cx="185" cy="81" r="16" /><circle cx="185" cy="175" r="16" /></g>
+      </svg>
+    );
+  }
+
   return (
     <svg
       width={width}

@@ -1,6 +1,6 @@
 # Marketplace release procedure
 
-The upstream workspace manifest and lockfile are intentionally unchanged. The branding overlay creates a temporary prebuilt extension with ID `diducc.diducc-agent-center`; it does not rename runtime command/configuration IDs. The original OpenChamber extension should not be enabled at the same time.
+The upstream workspace manifest and lockfile are intentionally unchanged. The branding overlay creates a temporary prebuilt extension with ID `diducc.agent-center`; it does not rename runtime command/configuration IDs. The original OpenChamber extension should not be enabled at the same time.
 
 With Bun 1.4.5 and Node 24.24.0:
 

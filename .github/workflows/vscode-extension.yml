@@ -1,4 +1,4 @@
-name: Diducc Agent Center VSIX
+name: Agent Center VSIX
 
 on:
   pull_request:
@@ -41,7 +41,7 @@ jobs:
       - run: python3 marketplace/verify.py "$VERSION"
       - uses: actions/upload-artifact@v4
         with:
-          name: diducc-agent-center-vsix
+          name: agent-center-vsix
           path: marketplace-output/*.vsix
           if-no-files-found: error
 
@@ -58,6 +58,6 @@ jobs:
           node-version: '24.24.0'
       - uses: actions/download-artifact@v4
         with:
-          name: diducc-agent-center-vsix
+          name: agent-center-vsix
           path: marketplace-output
       - run: npx --yes @vscode/vsce@4.1.1 publish --oidc --packagePath marketplace-output/*.vsix

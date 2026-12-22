@@ -26,7 +26,7 @@ try {
     throw new Error('Upstream manifest changed or Agent Control Center is absent; review before packaging.');
   }
   Object.assign(manifest, {
-    name: 'diducc-agent-center', displayName: 'Diducc Agent Center', publisher: 'diducc',
+    name: 'agent-center', displayName: 'Agent Center', publisher: 'diducc',
     version, description: 'Monitor AI coding agents and subagents in VS Code. Unofficial OpenChamber fork.',
     repository: { type: 'git', url: 'https://github.com/diducc/openchamber-subagents.git' },
     homepage: 'https://github.com/diducc/openchamber-subagents',
@@ -37,19 +37,19 @@ try {
   // This is a prebuilt VSIX: do not run the upstream prepublish script or ship workspace dependencies.
   for (const key of ['private', 'scripts', 'dependencies', 'devDependencies', 'qna', 'files']) delete manifest[key];
   manifest.files = ['dist/**', 'assets/**', 'l10n/**', 'package.nls*.json', 'LICENSE', 'README.md', 'THIRD-PARTY-*.txt'];
-  for (const command of manifest.contributes.commands) command.category = 'Diducc Agent Center';
-  for (const view of manifest.contributes.viewsContainers.activitybar) view.title = 'Diducc Agent Center';
-  for (const submenu of manifest.contributes.submenus ?? []) submenu.label = 'Diducc Agent Center';
-  manifest.contributes.configuration.title = 'Diducc Agent Center';
+  for (const command of manifest.contributes.commands) command.category = 'Agent Center';
+  for (const view of manifest.contributes.viewsContainers.activitybar) view.title = 'Agent Center';
+  for (const submenu of manifest.contributes.submenus ?? []) submenu.label = 'Agent Center';
+  manifest.contributes.configuration.title = 'Agent Center';
 
   await writeJson(path.join(stage, 'package.json'), manifest);
   for (const entry of ['dist', 'assets', 'l10n']) await cp(path.join(source, entry), path.join(stage, entry), { recursive: true });
   const html = path.join(stage, 'dist/webview/index.html');
-  await writeFile(html, (await readFile(html, 'utf8')).replace('<title>OpenChamber</title>', '<title>Diducc Agent Center</title>'));
+  await writeFile(html, (await readFile(html, 'utf8')).replace('<title>OpenChamber</title>', '<title>Agent Center</title>'));
   for (const entry of await readdir(source)) {
     if (/^package\.nls(?:\..+)?\.json$/.test(entry)) {
       const strings = await json(path.join(source, entry));
-      if (strings['command.attachExplorerToChat.title']) strings['command.attachExplorerToChat.title'] = strings['command.attachExplorerToChat.title'].replaceAll('OpenChamber', 'Diducc Agent Center');
+      if (strings['command.attachExplorerToChat.title']) strings['command.attachExplorerToChat.title'] = strings['command.attachExplorerToChat.title'].replaceAll('OpenChamber', 'Agent Center');
       await writeJson(path.join(stage, entry), strings);
     }
   }
@@ -91,7 +91,7 @@ try {
   await writeFile(path.join(stage, 'THIRD-PARTY-NOTICES.txt'), 'License notices from the installed dependency inventory (includes build-only packages).\n\n' + [...new Set(entries)].sort().join('\n\n==========\n\n'));
   await writeFile(path.join(stage, 'THIRD-PARTY-LICENSE-INVENTORY.txt'), 'Packages without a top-level license file (including build-only packages); declarations are not license texts.\n\n' + [...new Set(missing)].sort().join('\n') + '\n');
   await mkdir(output, { recursive: true });
-  const vsix = path.join(output, `diducc-agent-center-${version}.vsix`);
+  const vsix = path.join(output, `agent-center-${version}.vsix`);
   execFileSync(process.execPath, [path.join(source, 'node_modules/@vscode/vsce/vsce'), 'package',
     '--no-dependencies', '--out', vsix], { cwd: stage, stdio: 'inherit' });
   console.log(vsix);

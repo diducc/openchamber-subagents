@@ -1,8 +1,8 @@
-# Diducc Agent Center
+# Agent Center
 
 **Monitor AI coding agents and subagents directly in Visual Studio Code.**
 
-Diducc Agent Center is an **unofficial, independently maintained fork** of [OpenChamber](https://github.com/openchamber/openchamber). It extends the OpenChamber VS Code experience with an **Agent Control Center** to inspect agents, subagent hierarchies, live activities and session transcripts.
+Agent Center is an **unofficial, independently maintained fork** of [OpenChamber](https://github.com/openchamber/openchamber). It extends the OpenChamber VS Code experience with an **Agent Control Center** to inspect agents, subagent hierarchies, live activities and session transcripts.
 
 ## Features
 
@@ -14,9 +14,9 @@ Diducc Agent Center is an **unofficial, independently maintained fork** of [Open
 
 ## Getting started
 
-1. Install **Diducc Agent Center** from the VS Code Marketplace.
+1. Install **Agent Center** from the VS Code Marketplace.
 2. Open a workspace in VS Code.
-3. Open the **Diducc Agent Center** sidebar and click **Open Agent Control Center** in the view title.
+3. Open the **Agent Center** sidebar and click **Open Agent Control Center** in the view title.
 4. Use the existing OpenCode backend configuration as needed.
 
 Requires **VS Code 1.85+** and [OpenCode CLI](https://opencode.ai) available in PATH, unless you configure an existing OpenCode API endpoint.

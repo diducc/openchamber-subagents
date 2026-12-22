@@ -7,12 +7,12 @@ import xml.etree.ElementTree as ET
 import zipfile
 
 version = sys.argv[1]
-file = pathlib.Path(__file__).resolve().parents[1] / "marketplace-output" / f"diducc-agent-center-{version}.vsix"
+file = pathlib.Path(__file__).resolve().parents[1] / "marketplace-output" / f"agent-center-{version}.vsix"
 with zipfile.ZipFile(file) as package:
     assert package.testzip() is None, "corrupt ZIP"
     names = set(package.namelist())
     manifest = json.loads(package.read("extension/package.json"))
-    assert (manifest["publisher"], manifest["name"], manifest["version"]) == ("diducc", "diducc-agent-center", version)
+    assert (manifest["publisher"], manifest["name"], manifest["version"]) == ("diducc", "agent-center", version)
     assert manifest["license"] == "MIT"
     assert manifest["engines"]["vscode"]
     assert "extension/" + manifest["main"].removeprefix("./") in names
@@ -24,7 +24,7 @@ with zipfile.ZipFile(file) as package:
         for asset in [chunk["file"], *chunk.get("css", []), *chunk.get("assets", [])]:
             assert prefix + asset in names, asset
     assert b"openchamber.openAgentControlCenter" in package.read("extension/dist/extension.js")
-    assert any(b"Diducc Agent Center" in package.read(n) for n in names if n.startswith(prefix) and n.endswith(".js"))
+    assert any(b"Agent Center" in package.read(n) for n in names if n.startswith(prefix) and n.endswith(".js"))
     assert any(c["command"] == "openchamber.openAgentControlCenter" for c in manifest["contributes"]["commands"])
     assert package.read("extension/" + manifest["icon"]).startswith(b"\x89PNG\r\n\x1a\n")
     for view in manifest["contributes"]["viewsContainers"]["activitybar"]:
@@ -35,7 +35,7 @@ with zipfile.ZipFile(file) as package:
     identity = ET.fromstring(package.read("extension.vsixmanifest")).find(".//{*}Identity")
     assert identity is not None
     assert identity.attrib["Publisher"] == "diducc"
-    assert identity.attrib["Id"] == "diducc-agent-center"
+    assert identity.attrib["Id"] == "agent-center"
     assert identity.attrib["Version"] == version
     assert not any("/node_modules/" in n or "/.git/" in n or pathlib.PurePosixPath(n).name in (".env", ".env.local") for n in names)
 print(f"Verified {file.name}: {file.stat().st_size:,} bytes")

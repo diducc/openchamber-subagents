@@ -26,7 +26,7 @@ try {
     throw new Error('Upstream manifest changed or Agent Control Center is absent; review before packaging.');
   }
   Object.assign(manifest, {
-    name: 'agent-center', displayName: 'Agent Center by diducc', publisher: 'diducc',
+    name: 'agent-center', displayName: 'agent-center', publisher: 'diducc',
     version, description: 'Monitor AI coding agents and subagents in VS Code. Unofficial OpenChamber fork.',
     repository: { type: 'git', url: 'https://github.com/diducc/openchamber-subagents.git' },
     homepage: 'https://github.com/diducc/openchamber-subagents',

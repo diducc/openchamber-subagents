@@ -19,6 +19,7 @@ import { useSessionUIStore } from '@/sync/session-ui-store';
 import { AgentActivityFeed } from './AgentActivityFeed';
 import { AgentChatPane } from './AgentChatPane';
 import { AgentDetailsPane } from './AgentDetailsPane';
+import { AgentImpactPanel } from './AgentImpactPanel';
 import { AgentStatusBadge } from './AgentStatusBadge';
 import { AgentTreeSidebar } from './AgentTreeSidebar';
 
@@ -71,6 +72,7 @@ export const AgentControlCenter: React.FC<AgentControlCenterProps> = ({
   );
 
   const [stoppingId, setStoppingId] = React.useState<string | null>(null);
+  const [impactOpen, setImpactOpen] = React.useState(false);
 
   const fallbackNode = React.useMemo(() => {
     if (!wide || selectedSessionId !== null || selectedUnavailable) return null;
@@ -154,6 +156,21 @@ export const AgentControlCenter: React.FC<AgentControlCenterProps> = ({
       </Button>
     </ButtonTooltip>
   ) : null;
+
+  const impactButton = (
+    <ButtonTooltip label="Agent Impact" side="bottom">
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon"
+        onClick={() => setImpactOpen(true)}
+        aria-label="Open Agent Impact"
+        className="oc-quiet-icon shrink-0"
+      >
+        <Icon name="git-branch" className="size-4" aria-hidden />
+      </Button>
+    </ButtonTooltip>
+  );
 
   const renderDetailArea = () => {
     if (selectedUnavailable) {
@@ -285,6 +302,7 @@ export const AgentControlCenter: React.FC<AgentControlCenterProps> = ({
           />
 
           <div className="flex shrink-0 items-center gap-1.5">
+            {impactButton}
             {canStop ? (
               <ButtonTooltip label={t('agentControlCenter.actions.stop')} side="bottom">
                 <Button
@@ -351,53 +369,57 @@ export const AgentControlCenter: React.FC<AgentControlCenterProps> = ({
   };
 
   return (
-    <div
-      ref={containerRef}
-      data-agent-control-center=""
-      className={cn(
-        'flex h-full min-h-0 w-full overflow-hidden bg-background text-foreground',
-        standalone && 'flex-1',
-        className,
-      )}
-    >
-      {wide ? (
-        <>
-          <ResizableSidebarColumn
-            width={sidebarWidth}
-            onWidthChange={setSidebarWidth}
-            clamp={clampSidebarWidth}
-            defaultWidth={DEFAULT_SIDEBAR_WIDTH}
-            minWidth={MIN_SIDEBAR_WIDTH}
-            minContentWidth={MIN_DETAIL_WIDTH}
-            label={t('agentControlCenter.title')}
-            className="shadow-[inset_-0.5px_0_0_0_var(--oc-edge-strong)] rtl:shadow-[inset_0.5px_0_0_0_var(--oc-edge-strong)]"
-          >
-            <AgentTreeSidebar
-              snapshot={snapshot}
-              treeItems={treeItems}
-              selectedSessionId={activeNode?.id ?? selectedSessionId}
-              isLoading={isLoading}
-              onSelectAgent={handleSelectNode}
-            />
-          </ResizableSidebarColumn>
-          <div className="min-h-0 min-w-0 flex-1">{renderDetailArea()}</div>
-        </>
-      ) : (
-        <div className="min-h-0 min-w-0 flex-1">
-          {showDetailOnCompact ? (
-            renderDetailArea()
-          ) : (
-            <AgentTreeSidebar
-              snapshot={snapshot}
-              treeItems={treeItems}
-              selectedSessionId={selectedSessionId}
-              isLoading={isLoading}
-              onSelectAgent={handleSelectNode}
-              headerAction={closeButton}
-            />
-          )}
-        </div>
-      )}
-    </div>
+    <>
+      <div
+        ref={containerRef}
+        data-agent-control-center=""
+        className={cn(
+          'flex h-full min-h-0 w-full overflow-hidden bg-background text-foreground',
+          standalone && 'flex-1',
+          className,
+        )}
+      >
+        {wide ? (
+          <>
+            <ResizableSidebarColumn
+              width={sidebarWidth}
+              onWidthChange={setSidebarWidth}
+              clamp={clampSidebarWidth}
+              defaultWidth={DEFAULT_SIDEBAR_WIDTH}
+              minWidth={MIN_SIDEBAR_WIDTH}
+              minContentWidth={MIN_DETAIL_WIDTH}
+              label={t('agentControlCenter.title')}
+              className="shadow-[inset_-0.5px_0_0_0_var(--oc-edge-strong)] rtl:shadow-[inset_0.5px_0_0_0_var(--oc-edge-strong)]"
+            >
+              <AgentTreeSidebar
+                snapshot={snapshot}
+                treeItems={treeItems}
+                selectedSessionId={activeNode?.id ?? selectedSessionId}
+                isLoading={isLoading}
+                onSelectAgent={handleSelectNode}
+                headerAction={impactButton}
+              />
+            </ResizableSidebarColumn>
+            <div className="min-h-0 min-w-0 flex-1">{renderDetailArea()}</div>
+          </>
+        ) : (
+          <div className="min-h-0 min-w-0 flex-1">
+            {showDetailOnCompact ? (
+              renderDetailArea()
+            ) : (
+              <AgentTreeSidebar
+                snapshot={snapshot}
+                treeItems={treeItems}
+                selectedSessionId={selectedSessionId}
+                isLoading={isLoading}
+                onSelectAgent={handleSelectNode}
+                headerAction={<>{impactButton}{closeButton}</>}
+              />
+            )}
+          </div>
+        )}
+      </div>
+      {impactOpen ? <AgentImpactPanel snapshot={snapshot} onClose={() => setImpactOpen(false)} /> : null}
+    </>
   );
 };

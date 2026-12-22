@@ -441,7 +441,7 @@ export const VSCodeLayout: React.FC = () => {
             showContextUsage
             enableSessionSwitcher
           />
-          <VSCodeChatArea active={!runOverviewKey && !showAgentFullscreen} />
+          <VSCodeChatArea dockAllowed={!showAgentFullscreen} active={!runOverviewKey && !showAgentFullscreen} />
         </div>
       ) : showSessionsOnly ? sessionsList : usesExpandedLayout ? (
         <div className="flex h-full">
@@ -482,7 +482,7 @@ export const VSCodeLayout: React.FC = () => {
               showContextUsage
               enableSessionSwitcher
             />
-            <VSCodeChatArea active={currentView === 'chat' && !runOverviewKey && !showAgentFullscreen} />
+            <VSCodeChatArea dockAllowed={!showAgentFullscreen} active={currentView === 'chat' && !runOverviewKey && !showAgentFullscreen} />
           </div>
         </div>
       ) : (
@@ -498,7 +498,7 @@ export const VSCodeLayout: React.FC = () => {
               showContextUsage
               enableSessionSwitcher
             />
-            <VSCodeChatArea active={currentView === 'chat' && !runOverviewKey && !showAgentFullscreen} />
+            <VSCodeChatArea dockAllowed={!showAgentFullscreen} active={currentView === 'chat' && !runOverviewKey && !showAgentFullscreen} />
           </div>
         </>
       )}
@@ -510,11 +510,11 @@ export const VSCodeLayout: React.FC = () => {
   );
 };
 
-const VSCodeChatArea: React.FC<{ active: boolean }> = ({ active }) => {
+const VSCodeChatArea: React.FC<{ active: boolean; dockAllowed: boolean }> = ({ active, dockAllowed }) => {
   const { t } = useI18n();
   const runOverviewOpen = useUIStore((state) => state.runOverviewKey !== null);
   const reserved = useRightSlotStore((state) => state.workStatusReserved);
-  const dockOpen = useAgentControlCenterStore((state) => state.isOpen && !state.isFullscreen);
+  const dockOpen = useAgentControlCenterStore((state) => dockAllowed && state.isOpen && !state.isFullscreen);
   const closeDock = useAgentControlCenterStore((state) => state.closeControlCenter);
   const toggleFullscreen = useAgentControlCenterStore((state) => state.toggleFullscreen);
   const fits = useUIStore((state) => state.workStatusPanelFits);

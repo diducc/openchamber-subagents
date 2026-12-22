@@ -18,6 +18,7 @@ import { useI18n } from '@/lib/i18n';
 import { isVSCodeRuntime } from '@/lib/desktop';
 import { SEMANTIC_TYPOGRAPHY, VSCODE_TYPOGRAPHY, getScaledTypographyStyle } from '@/lib/typography';
 import { ChatSearchBar } from './search/ChatSearchBar';
+import { useAgentControlCenterStore } from '@/stores/useAgentControlCenterStore';
 import { WorkStatusPanel } from './work-status/WorkStatusPanel';
 import { TimelineDialog } from './TimelineDialog';
 import { FormDockModeContext, resolveFormDockMode, resolveFormsInChat } from './formsInChat';
@@ -153,6 +154,7 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({
 
     const { isMobile } = useDeviceInfo();
     const isVSCode = isVSCodeRuntime();
+    const agentDockOpen = useAgentControlCenterStore((state) => isVSCode && state.isOpen && !state.isFullscreen);
     const chatSurfaceMode = useChatSurfaceMode();
     const draftOpen = !pinned && Boolean(newSessionDraft?.open);
     const initError = useGlobalSyncStore((s) => s.error);
@@ -473,7 +475,7 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({
                     />
                     </FormDockModeContext.Provider>
 
-                    {workStatusOverlayMountable ? (
+                    {workStatusOverlayMountable && !(agentDockOpen && workStatusHost) ? (
                         <WorkStatusPanel
                             overlay
                             visible={showWorkStatusOverlay}
@@ -496,14 +498,27 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({
                 </div>
             </ChatColumnProviders>
             {workStatusPanelMountable && workStatusHost ? createPortal(
+                <>
                 <WorkStatusPanel
+                    stacked={agentDockOpen}
                     visible={showWorkStatusPanel}
                     reserved={workStatusReserved}
                     besidePanel={workStatusRoomyBesidePanel}
                     sessionId={currentSessionId ?? null}
                     directory={workStatusDirectory ?? null}
                     repositoryEnabled={!isManagedChatContext}
-                />,
+                />
+                {agentDockOpen && workStatusOverlayMountable ? (
+                    <WorkStatusPanel
+                        overlay
+                        stacked
+                        visible={showWorkStatusOverlay}
+                        sessionId={currentSessionId ?? null}
+                        directory={workStatusDirectory ?? null}
+                        repositoryEnabled={!isManagedChatContext}
+                    />
+                ) : null}
+                </>,
                 workStatusHost,
             ) : null}
         </div>

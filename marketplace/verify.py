@@ -29,9 +29,9 @@ with zipfile.ZipFile(file) as package:
     assert package.read("extension/" + manifest["icon"]).startswith(b"\x89PNG\r\n\x1a\n")
     for view in manifest["contributes"]["viewsContainers"]["activitybar"]:
         assert "extension/" + view["icon"] in names
-    assert b"MIT" in package.read("extension/LICENSE")
+    assert b"MIT" in package.read("extension/LICENSE.txt")
     assert b"Ghostty" in package.read("extension/THIRD-PARTY-NOTICES.txt")
-    assert b"unofficial" in package.read("extension/README.md")
+    assert b"unofficial" in package.read("extension/readme.md")
     identity = ET.fromstring(package.read("extension.vsixmanifest")).find(".//{*}Identity")
     assert identity is not None
     assert identity.attrib["Publisher"] == "diducc"

@@ -17,6 +17,9 @@ const json = async (file) => JSON.parse(await readFile(file, 'utf8'));
 const writeJson = (file, value) => writeFile(file, JSON.stringify(value, null, 2) + '\n');
 
 try {
+  if (!existsSync(path.join(source, 'dist/webview/manifest.json'))) {
+    throw new Error('Missing built webview; run the Marketplace build before packaging.');
+  }
   const manifest = await json(path.join(source, 'package.json'));
   if (manifest.name !== 'openchamber' || manifest.publisher !== 'fedaykindev' ||
       !manifest.contributes.commands.some(({ command }) => command === 'openchamber.openAgentControlCenter')) {
@@ -33,6 +36,7 @@ try {
   });
   // This is a prebuilt VSIX: do not run the upstream prepublish script or ship workspace dependencies.
   for (const key of ['private', 'scripts', 'dependencies', 'devDependencies', 'qna', 'files']) delete manifest[key];
+  manifest.files = ['dist/**', 'assets/**', 'l10n/**', 'package.nls*.json', 'LICENSE', 'README.md', 'THIRD-PARTY-*.txt'];
   for (const command of manifest.contributes.commands) command.category = 'Diducc Agent Center';
   for (const view of manifest.contributes.viewsContainers.activitybar) view.title = 'Diducc Agent Center';
   for (const submenu of manifest.contributes.submenus ?? []) submenu.label = 'Diducc Agent Center';
@@ -40,6 +44,8 @@ try {
 
   await writeJson(path.join(stage, 'package.json'), manifest);
   for (const entry of ['dist', 'assets', 'l10n']) await cp(path.join(source, entry), path.join(stage, entry), { recursive: true });
+  const html = path.join(stage, 'dist/webview/index.html');
+  await writeFile(html, (await readFile(html, 'utf8')).replace('<title>OpenChamber</title>', '<title>Diducc Agent Center</title>'));
   for (const entry of await readdir(source)) {
     if (/^package\.nls(?:\..+)?\.json$/.test(entry)) {
       const strings = await json(path.join(source, entry));

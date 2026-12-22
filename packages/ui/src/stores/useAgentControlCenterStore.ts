@@ -70,7 +70,7 @@ type AgentControlCenterActions = {
   resetForRuntimeSwitch: (runtimeKey: string) => void;
 };
 
-export type AgentControlCenterStore = AgentControlCenterState & AgentControlCenterActions;
+type AgentControlCenterStore = AgentControlCenterState & AgentControlCenterActions;
 
 const clampSidebarWidth = (width: number): number => {
   if (!Number.isFinite(width)) return DEFAULT_SIDEBAR_WIDTH;

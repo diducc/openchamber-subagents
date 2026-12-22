@@ -33,7 +33,7 @@ const clampSidebarWidth = (width: number): number => {
   return Math.max(MIN_SIDEBAR_WIDTH, Math.min(MAX_SIDEBAR_WIDTH, Math.round(width)));
 };
 
-export type AgentControlCenterProps = {
+type AgentControlCenterProps = {
   standalone?: boolean;
   onClose?: () => void;
   onOpenMainChat?: (node: AgentNode) => void;

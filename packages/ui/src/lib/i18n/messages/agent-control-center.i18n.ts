@@ -100,7 +100,7 @@ const en = {
 } as const;
 
 type AgentControlCenterKey = keyof typeof en;
-export type AgentControlCenterDict = Record<AgentControlCenterKey, string>;
+type AgentControlCenterDict = Record<AgentControlCenterKey, string>;
 
 export const agentControlCenterI18n = {
   en,

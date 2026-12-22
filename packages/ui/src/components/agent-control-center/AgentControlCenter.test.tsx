@@ -292,7 +292,7 @@ describe('AgentControlCenter component integration', () => {
       const close = useAgentControlCenterStore((s) => s.closeControlCenter);
       return (
         <RuntimeAPIContext.Provider value={createWebAPIs()}>
-          <I18nProvider initialLocale="en">
+          <I18nProvider>
             <TooltipProvider>
               <SyncProvider sdk={sdk} directory={DIR}>
                 <div>

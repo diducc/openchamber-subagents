@@ -34,6 +34,7 @@ type RuntimeControlCenterSnapshot = {
 
 type AgentControlCenterState = {
   isOpen: boolean;
+  isFullscreen: boolean;
   selectedSessionId: string | null;
   selectedSessionDirectory: string | null;
   activeTab: AgentControlTab;
@@ -54,6 +55,7 @@ type AgentControlCenterActions = {
   openControlCenter: (options?: OpenControlCenterOptions) => void;
   closeControlCenter: () => void;
   toggleControlCenter: () => void;
+  toggleFullscreen: () => void;
   selectAgent: (sessionId: string | null, directory?: string | null) => void;
   setActiveTab: (tab: AgentControlTab) => void;
   toggleExpanded: (sessionId: string) => void;
@@ -103,6 +105,7 @@ export const useAgentControlCenterStore = create<AgentControlCenterStore>()(
     persist(
       (set) => ({
         isOpen: false,
+        isFullscreen: false,
         selectedSessionId: null,
         selectedSessionDirectory: null,
         activeTab: 'chat',
@@ -115,6 +118,7 @@ export const useAgentControlCenterStore = create<AgentControlCenterStore>()(
         openControlCenter: (options) =>
           set((state) => ({
             isOpen: true,
+            isFullscreen: state.isOpen && state.isFullscreen,
             selectedSessionId: options?.sessionId !== undefined ? options.sessionId : state.selectedSessionId,
             selectedSessionDirectory: options?.directory !== undefined
               ? (options.directory ?? null)
@@ -124,9 +128,11 @@ export const useAgentControlCenterStore = create<AgentControlCenterStore>()(
             activeTab: options?.tab ?? state.activeTab,
           })),
 
-        closeControlCenter: () => set({ isOpen: false }),
+        closeControlCenter: () => set({ isOpen: false, isFullscreen: false }),
 
-        toggleControlCenter: () => set((state) => ({ isOpen: !state.isOpen })),
+        toggleControlCenter: () => set((state) => ({ isOpen: !state.isOpen, isFullscreen: false })),
+
+        toggleFullscreen: () => set((state) => ({ isFullscreen: state.isOpen && !state.isFullscreen })),
 
         selectAgent: (sessionId, directory) =>
           set((state) => ({

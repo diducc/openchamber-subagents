@@ -42,6 +42,9 @@ beforeAll(() => {
   for (const relative of ['packages/web/server', 'packages/web/bin', 'packages/web/scripts', 'scripts']) {
     fs.cpSync(path.join(repo, relative), path.join(root, relative), { recursive: true });
   }
+  // The source entrypoint is checked in as a regular JS file; the package build
+  // adds its executable bit, so mirror that before testing direct shebang launch.
+  fs.chmodSync(path.join(root, 'packages/web/bin/cli.js'), 0o755);
   for (const relative of ['package.json', 'packages/web/package.json']) {
     fs.copyFileSync(path.join(repo, relative), path.join(root, relative));
   }

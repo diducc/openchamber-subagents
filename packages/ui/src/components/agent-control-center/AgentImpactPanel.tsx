@@ -3,31 +3,17 @@ import React from 'react';
 import { Icon } from '@/components/icon/Icon';
 import { ButtonTooltip } from '@/components/ui/action-toolbar';
 import { Button } from '@/components/ui/button';
-import { useSelectedAgentActivity } from '@/lib/agentControlCenter/useAgentControlCenterData';
 import type { AgentNode, AgentHierarchySnapshot } from '@/lib/agentControlCenter/types';
+import { useAgentImpactActivity, useCloseAgentImpactOnEscape, type AgentImpactFiles } from '@/hooks/useAgentImpactPanel';
 import { useI18n } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 import { AgentStatusBadge } from './AgentStatusBadge';
 
-type AgentFiles = { id: string; name: string; status: AgentNode['status']; paths: string[] };
-
 const ActivityCollector: React.FC<{
   node: AgentNode;
-  onFiles: (files: AgentFiles) => void;
+  onFiles: (files: AgentImpactFiles) => void;
 }> = ({ node, onFiles }) => {
-  const { entries, loadStatus } = useSelectedAgentActivity(node, true);
-  const paths = React.useMemo(
-    () => [...new Set(entries.filter((entry) => entry.kind === 'tool_edit').flatMap((entry) => entry.filePaths ?? []))].sort(),
-    [entries],
-  );
-
-  React.useEffect(() => {
-    onFiles({ id: node.id, name: node.agentName, status: node.status, paths });
-  }, [node.agentName, node.id, node.status, onFiles, paths]);
-
-  if (loadStatus === 'error') {
-    return <span className="sr-only">Could not load {node.agentName} activity</span>;
-  }
+  useAgentImpactActivity(node, onFiles);
   return null;
 };
 
@@ -37,15 +23,8 @@ export const AgentImpactPanel: React.FC<{
 }> = ({ snapshot, onClose }) => {
   const { t } = useI18n();
   const [expanded, setExpanded] = React.useState(false);
-  const [filesByAgent, setFilesByAgent] = React.useState<Record<string, AgentFiles>>({});
-
-  React.useEffect(() => {
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [onClose]);
+  const [filesByAgent, setFilesByAgent] = React.useState<Record<string, AgentImpactFiles>>({});
+  useCloseAgentImpactOnEscape(onClose);
 
   const activeNodes = React.useMemo(
     () => [...snapshot.nodesById.values()]
@@ -54,7 +33,7 @@ export const AgentImpactPanel: React.FC<{
     [snapshot.nodesById],
   );
 
-  const reportFiles = React.useCallback((files: AgentFiles) => {
+  const reportFiles = React.useCallback((files: AgentImpactFiles) => {
     setFilesByAgent((current) => {
       const previous = current[files.id];
       if (previous && previous.name === files.name && previous.status === files.status
@@ -66,7 +45,7 @@ export const AgentImpactPanel: React.FC<{
   }, []);
 
   const report = React.useMemo(() => {
-    const owners = new Map<string, AgentFiles[]>();
+    const owners = new Map<string, AgentImpactFiles[]>();
     for (const agent of Object.values(filesByAgent)) {
       for (const file of agent.paths) {
         const list = owners.get(file) ?? [];

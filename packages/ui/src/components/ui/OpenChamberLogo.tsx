@@ -49,6 +49,20 @@ export const OpenChamberLogo: React.FC<OpenChamberLogoProps> = ({
     return index === litTier ? ART.tierLit[index] : ART.tierRest[index];
   };
 
+  if (import.meta.env.VITE_DIDUCC_AGENT_CENTER === 'true') {
+    return (
+      <svg width={width} height={height} viewBox="0 0 256 256" fill="none" xmlns="http://www.w3.org/2000/svg" className={className} role="img" aria-label="Agent Center">
+        <rect x="4" y="4" width="248" height="248" rx="58" fill="#121A2B" />
+        <path d="M128 45v34m0 98v34M45 128h34m98 0h34M69.3 69.3l24 24m69.4 69.4 24 24m0-117.4-24 24m-69.4 69.4-24 24" stroke="#52617D" strokeWidth="8" strokeLinecap="round" />
+        <path d="M107 80h42l27 27v42l-27 27h-42l-27-27v-42z" fill="#263752" stroke="#8EA2C6" strokeWidth="5" strokeLinejoin="round" />
+        <path d="M128 103v50m-20-25h40" stroke="#F0F5FF" strokeWidth="10" strokeLinecap="round" />
+        <g fill="#61E7C5"><circle cx="128" cy="45" r="13" /><circle cx="128" cy="211" r="13" /></g>
+        <g fill="#A78BFA"><circle cx="211" cy="128" r="13" /><circle cx="45" cy="128" r="13" /></g>
+        <g fill="#8EA2C6"><circle cx="69.3" cy="69.3" r="8" /><circle cx="186.7" cy="186.7" r="8" /><circle cx="186.7" cy="69.3" r="8" /><circle cx="69.3" cy="186.7" r="8" /></g>
+      </svg>
+    );
+  }
+
   return (
     <svg
       width={width}

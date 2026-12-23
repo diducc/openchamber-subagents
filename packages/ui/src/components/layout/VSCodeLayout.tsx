@@ -510,9 +510,6 @@ export const VSCodeLayout: React.FC = () => {
   );
 };
 
-  );
-};
-
 interface VSCodeHeaderProps {
   title: string;
   showBack?: boolean;

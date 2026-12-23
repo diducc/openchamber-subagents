@@ -48,6 +48,7 @@ import { useLayoutAnimationMs } from '@/hooks/useLayoutAnimationMs';
 import { setChatCovered, setWorkStatusHost, useRightSlotStore } from './rightSlot';
 import { useVSCodeSidebarResize } from './useVSCodeSidebarResize';
 import { useVSCodeInitialSession } from './useVSCodeInitialSession';
+import { VSCodeChatArea } from './VSCodeAgentDock';
 
 const EXPANDED_LAYOUT_THRESHOLD = 280 + 520;
 

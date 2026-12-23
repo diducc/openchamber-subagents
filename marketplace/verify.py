@@ -26,6 +26,7 @@ with zipfile.ZipFile(file) as package:
     assert b"openchamber.openAgentControlCenter" in package.read("extension/dist/extension.js")
     assert any(b"Agent Center" in package.read(n) for n in names if n.startswith(prefix) and n.endswith(".js"))
     assert any(c["command"] == "openchamber.openAgentControlCenter" for c in manifest["contributes"]["commands"])
+    assert "extension/assets/agent-center-orbit.webp" in names
     assert package.read("extension/" + manifest["icon"]).startswith(b"\x89PNG\r\n\x1a\n")
     for view in manifest["contributes"]["viewsContainers"]["activitybar"]:
         assert "extension/" + view["icon"] in names

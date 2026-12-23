@@ -57,9 +57,9 @@ try {
   const license = await readFile(path.join(source, 'LICENSE'), 'utf8');
   const rootLicense = await readFile(path.join(root, 'LICENSE'), 'utf8');
   await writeFile(path.join(stage, 'LICENSE'), license + '\n' + rootLicense);
-  await cp(path.join(root, 'marketplace/logo.svg'), path.join(stage, 'assets/diducc-logo.svg'));
-  await sharp(path.join(root, 'marketplace/logo.svg')).resize(256, 256).png().toFile(path.join(stage, 'assets/app-icon.png'));
-  const mark = (color) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><g fill="none" stroke="${color}" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 5.5h5.5a6.5 6.5 0 0 1 0 13H4.5z"/><path d="M4.5 12h6.5l6.5-5m-6.5 5 6.5 5"/><circle cx="18.5" cy="6.5" r="1.5"/><circle cx="18.5" cy="17.5" r="1.5"/></g></svg>`;
+  await cp(path.join(root, 'marketplace/orbit.webp'), path.join(stage, 'assets/agent-center-orbit.webp'));
+  await sharp(path.join(root, 'marketplace/orbit.webp')).resize(256, 256).png().toFile(path.join(stage, 'assets/app-icon.png'));
+  const mark = (color) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><g fill="none" stroke="${color}" stroke-width="1.5"><ellipse cx="12" cy="12" rx="10" ry="4" transform="rotate(-35 12 12)"/><ellipse cx="12" cy="12" rx="10" ry="4" transform="rotate(35 12 12)"/><ellipse cx="12" cy="12" rx="10" ry="4" transform="rotate(90 12 12)"/></g></svg>`;
   for (const [file, color] of Object.entries({ 'icon.svg': 'currentColor', 'icon-titlebar.svg': '#C5C5C5', 'icon-scm-titlebar.svg': '#C5C5C5' })) {
     await writeFile(path.join(stage, 'assets', file), mark(color));
   }

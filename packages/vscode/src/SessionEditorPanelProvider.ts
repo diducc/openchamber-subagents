@@ -793,6 +793,7 @@ export class SessionEditorPanelProvider {
       editorDraftId,
       viewMode: 'editor',
       panelType,
+      agentCenterBranding: this._context.extension?.id.toLowerCase() === 'diducc.agent-center',
       extensionVersion: String(this._context.extension?.packageJSON?.version || ''),
       devServerUrl: this._webviewDevServerUrl,
     });

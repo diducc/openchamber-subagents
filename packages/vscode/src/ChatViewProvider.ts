@@ -704,6 +704,7 @@ export class ChatViewProvider implements vscode.WebviewViewProvider {
       initialStatus,
       cliAvailable,
       sessionTabs: this._sessionTabs,
+      agentCenterBranding: this._context.extension?.id.toLowerCase() === 'diducc.agent-center',
       extensionVersion: String(this._context.extension?.packageJSON?.version || ''),
       devServerUrl: this._webviewDevServerUrl,
     });

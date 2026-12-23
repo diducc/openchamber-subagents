@@ -37,6 +37,8 @@ const clampSidebarWidth = (width: number): number => {
 type AgentControlCenterProps = {
   standalone?: boolean;
   onClose?: () => void;
+  fullscreen?: boolean;
+  onToggleFullscreen?: () => void;
   onOpenMainChat?: (node: AgentNode) => void;
   className?: string;
 };
@@ -44,6 +46,8 @@ type AgentControlCenterProps = {
 export const AgentControlCenter: React.FC<AgentControlCenterProps> = ({
   standalone = false,
   onClose,
+  fullscreen = false,
+  onToggleFullscreen,
   onOpenMainChat,
   className,
 }) => {
@@ -142,7 +146,16 @@ export const AgentControlCenter: React.FC<AgentControlCenterProps> = ({
     onClose?.();
   };
 
+  const fullscreenLabel = t(fullscreen ? 'filesView.editor.exitFullscreen' : 'filesView.editor.fullscreen');
   const closeButton = onClose ? (
+    <>
+    {onToggleFullscreen ? (
+      <ButtonTooltip label={fullscreenLabel} side="bottom">
+        <Button type="button" variant="ghost" size="sm" onClick={onToggleFullscreen} aria-label={fullscreenLabel} className="oc-quiet-icon shrink-0 px-1.5">
+          <Icon name={fullscreen ? 'fullscreen-exit' : 'fullscreen'} className="size-4" aria-hidden />
+        </Button>
+      </ButtonTooltip>
+    ) : null}
     <ButtonTooltip label={t('agentControlCenter.actions.close')} side="bottom">
       <Button
         type="button"
@@ -155,6 +168,7 @@ export const AgentControlCenter: React.FC<AgentControlCenterProps> = ({
         <Icon name="close" className="size-4" aria-hidden />
       </Button>
     </ButtonTooltip>
+    </>
   ) : null;
 
   const impactButton = (
@@ -255,7 +269,7 @@ export const AgentControlCenter: React.FC<AgentControlCenterProps> = ({
 
     return (
       <div className="@container/acc-detail flex h-full min-h-0 flex-col">
-        <header className="flex h-11 shrink-0 flex-nowrap items-center gap-2 border-b border-edge-muted px-3">
+        <header className={cn("flex shrink-0 items-center gap-2 border-b border-edge-muted px-3", wide ? "h-11 flex-nowrap" : "min-h-11 flex-wrap py-1")}>
           {!wide ? (
             <ButtonTooltip label={t('agentControlCenter.selection.backToList')} side="bottom">
               <Button
@@ -291,6 +305,8 @@ export const AgentControlCenter: React.FC<AgentControlCenterProps> = ({
             ) : null}
           </div>
 
+          {!wide ? closeButton : null}
+          <div className={cn(wide ? 'contents' : 'flex w-full flex-wrap items-center gap-1')}>
           <SortableTabsStrip
             items={tabItems}
             activeId={activeTab}
@@ -338,7 +354,8 @@ export const AgentControlCenter: React.FC<AgentControlCenterProps> = ({
               </Button>
             </ButtonTooltip>
 
-            {closeButton}
+            {wide ? closeButton : null}
+          </div>
           </div>
         </header>
 

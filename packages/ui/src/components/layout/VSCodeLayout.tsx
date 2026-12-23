@@ -59,6 +59,8 @@ export const VSCodeLayout: React.FC = () => {
   const { t } = useI18n();
   const runtimeApis = useRuntimeAPIs();
   const isAgentControlCenterOpen = useAgentControlCenterStore((state) => state.isOpen);
+  const isAgentControlCenterFullscreen = useAgentControlCenterStore((state) => state.isOpen && state.isFullscreen);
+  const toggleAgentControlCenterFullscreen = useAgentControlCenterStore((state) => state.toggleFullscreen);
   const closeAgentControlCenter = useAgentControlCenterStore((state) => state.closeControlCenter);
   const AgentControlCenterOverlay = useOnDemandComponent(isAgentControlCenterOpen, loadAgentControlCenter, closeAgentControlCenter);
   useUpdatePolling();
@@ -390,6 +392,8 @@ export const VSCodeLayout: React.FC = () => {
   }, []);
 
   const usesExpandedLayout = containerWidth >= EXPANDED_LAYOUT_THRESHOLD;
+  const hasChatSurface = viewMode === 'editor' || (!showSessionsOnly && (usesExpandedLayout || currentView === 'chat'));
+  const showAgentFullscreen = isAgentControlCenterOpen && (isAgentControlCenterFullscreen || !hasChatSurface);
 
   React.useEffect(() => {
     if (usesExpandedLayout && currentView === 'sessions' && viewMode === 'sidebar' && !showSessionsOnly) {
@@ -421,14 +425,14 @@ export const VSCodeLayout: React.FC = () => {
   return (
     <>
       <div ref={containerRef} className="h-full w-full bg-background text-foreground flex flex-col">
-      {isAgentControlCenterOpen && AgentControlCenterOverlay ? (
+      {showAgentFullscreen && AgentControlCenterOverlay ? (
         <div className="min-h-0 flex-1 overflow-hidden">
           <ErrorBoundary>
-            <AgentControlCenterOverlay onClose={closeAgentControlCenter} />
+            <AgentControlCenterOverlay onClose={closeAgentControlCenter} fullscreen onToggleFullscreen={hasChatSurface ? toggleAgentControlCenterFullscreen : undefined} />
           </ErrorBoundary>
         </div>
       ) : null}
-      <div className={cn('min-h-0 flex-1 flex flex-col', isAgentControlCenterOpen && 'hidden')}>
+      <div className={cn('min-h-0 flex-1 flex flex-col', showAgentFullscreen && 'hidden')}>
       {viewMode === 'editor' ? (
         <div className="flex flex-col h-full">
           <VSCodeHeader
@@ -437,7 +441,7 @@ export const VSCodeLayout: React.FC = () => {
             showContextUsage
             enableSessionSwitcher
           />
-          <VSCodeChatArea active={!runOverviewKey && !isAgentControlCenterOpen} />
+          <VSCodeChatArea dockAllowed={!showAgentFullscreen} active={!runOverviewKey && !showAgentFullscreen} />
         </div>
       ) : showSessionsOnly ? sessionsList : usesExpandedLayout ? (
         <div className="flex h-full">
@@ -478,7 +482,7 @@ export const VSCodeLayout: React.FC = () => {
               showContextUsage
               enableSessionSwitcher
             />
-            <VSCodeChatArea active={currentView === 'chat' && !runOverviewKey && !isAgentControlCenterOpen} />
+            <VSCodeChatArea dockAllowed={!showAgentFullscreen} active={currentView === 'chat' && !runOverviewKey && !showAgentFullscreen} />
           </div>
         </div>
       ) : (
@@ -494,7 +498,7 @@ export const VSCodeLayout: React.FC = () => {
               showContextUsage
               enableSessionSwitcher
             />
-            <VSCodeChatArea active={currentView === 'chat' && !runOverviewKey && !isAgentControlCenterOpen} />
+            <VSCodeChatArea dockAllowed={!showAgentFullscreen} active={currentView === 'chat' && !runOverviewKey && !showAgentFullscreen} />
           </div>
         </>
       )}
@@ -503,44 +507,6 @@ export const VSCodeLayout: React.FC = () => {
       </div>
       </div>
     </>
-  );
-};
-
-const VSCodeChatArea: React.FC<{ active: boolean }> = ({ active }) => {
-  const runOverviewOpen = useUIStore((state) => state.runOverviewKey !== null);
-  const reserved = useRightSlotStore((state) => state.workStatusReserved);
-  const layoutAnimationMs = useLayoutAnimationMs();
-  React.useEffect(() => {
-    setChatCovered(runOverviewOpen);
-    return () => setChatCovered(false);
-  }, [runOverviewOpen]);
-  const column = reserved && !runOverviewOpen;
-  const columnRef = React.useRef(column);
-  React.useLayoutEffect(() => {
-    if (columnRef.current === column) return;
-    columnRef.current = column;
-    beginLayoutAnimation(layoutAnimationMs);
-  }, [column, layoutAnimationMs]);
-
-  return (
-    <div className="relative flex min-h-0 flex-1 overflow-hidden" data-chat-area="true">
-      <div className="relative min-w-0 flex-1 overflow-hidden">
-        <ErrorBoundary>
-          <ChatView active={active} />
-        </ErrorBoundary>
-        <ErrorBoundary><RunOverview /></ErrorBoundary>
-      </div>
-      <div
-        className="relative h-full shrink-0 overflow-clip transition-[width] motion-reduce:transition-none"
-        style={{
-          width: column ? WORK_STATUS_COLUMN_WIDTH : 0,
-          transitionDuration: `${layoutAnimationMs}ms`,
-          transitionTimingFunction: LAYOUT_ANIMATION_EASING,
-        }}
-      >
-        <div ref={setWorkStatusHost} className={cn('absolute inset-y-0 inset-e-0 flex', runOverviewOpen && 'invisible')} />
-      </div>
-    </div>
   );
 };
 

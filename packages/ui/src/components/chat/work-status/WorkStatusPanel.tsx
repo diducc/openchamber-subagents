@@ -26,11 +26,12 @@ type Props = {
   reserved?: boolean;
   besidePanel?: boolean;
   overlay?: boolean;
+  stacked?: boolean;
 };
 
 const PANEL_TRANSITION_EASING = LAYOUT_ANIMATION_EASING;
 
-export const WorkStatusPanel: React.FC<Props> = ({ sessionId, directory, visible, reserved = false, besidePanel = false, repositoryEnabled = true, overlay = false }) => {
+export const WorkStatusPanel: React.FC<Props> = ({ sessionId, directory, visible, reserved = false, besidePanel = false, repositoryEnabled = true, overlay = false, stacked = false }) => {
   const { t, direction } = useI18n();
   const panelTransitionMs = useLayoutAnimationMs();
   const setScrollTop = useUIStore((state) => state.setWorkStatusScrollTop);
@@ -103,6 +104,7 @@ export const WorkStatusPanel: React.FC<Props> = ({ sessionId, directory, visible
       if (overlayRef.current?.contains(target)) return;
       if (target?.closest('[data-work-status-toggle]')) return;
       if (target?.closest('[data-work-status-popup]')) return;
+      if (target?.closest('[data-agent-control-counter], [data-agent-center-dock]')) return;
       setOverlayOpen(false);
     };
     const onKeyDown = (event: KeyboardEvent) => {
@@ -125,9 +127,12 @@ export const WorkStatusPanel: React.FC<Props> = ({ sessionId, directory, visible
       inert={!interactive}
       className={cn(
         'relative flex shrink-0 flex-col self-start overflow-hidden',
-        overlay
+        stacked
+          ? 'mb-2 ms-1 me-1.5 min-h-0 max-h-full shrink rounded-[calc(10px*var(--oc-corners,1))] bg-background'
+          : overlay
           ? 'absolute inset-e-3 top-3 z-30 max-h-[calc(100%-1.5rem)] rounded-xl'
           : 'mb-2 ms-1 me-1.5 max-h-[calc(100%-0.5rem)] rounded-[calc(10px*var(--oc-corners,1))] bg-background',
+        stacked && !interactive && 'hidden',
         'motion-reduce:transition-none',
         'oc-panel-edge',
       )}
@@ -136,7 +141,7 @@ export const WorkStatusPanel: React.FC<Props> = ({ sessionId, directory, visible
       style={{
         // external: https://drafts.csswg.org/filter-effects-2/#BackdropRoot Ancestor opacity below 1 blocks the glass from sampling the transcript.
         width: WORK_STATUS_PANEL_WIDTH,
-        maxWidth: overlay ? 'calc(100% - 1.5rem)' : undefined,
+        maxWidth: stacked ? 'calc(100% - 10px)' : overlay ? 'calc(100% - 1.5rem)' : undefined,
         opacity: overlay || interactive ? 1 : 0,
         transform: overlay ? (visible ? 'translateY(0) scale(1)' : 'translateY(-6px) scale(0.98)') : undefined,
         transformOrigin: direction === 'rtl' ? 'top left' : 'top right',

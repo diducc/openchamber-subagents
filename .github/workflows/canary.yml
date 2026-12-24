@@ -242,7 +242,7 @@ jobs:
     name: Build Windows (${{ matrix.arch }})
     # windows-latest resolves to a runner with Visual Studio 18, which this
     # Electron/node-gyp stack does not detect correctly.
-    runs-on: windows-2025
+    runs-on: windows-2022
     strategy:
       fail-fast: true
       matrix:
@@ -529,9 +529,10 @@ jobs:
       - name: Build packages
         run: bun run build
 
-      - name: Build and verify the npm canary archive
+      # bun-patches/ reach users only through bundleDependencies.
+      - name: Check patched dependencies in an install of the tarball
         working-directory: packages/web
-        run: bun run check:packed-install --keep-tarball
+        run: bun run check:packed-install
 
       # A re-run after the web publish failed finds this SDK already there.
       - name: Publish SDK to npm
@@ -548,8 +549,9 @@ jobs:
 
       # A re-run after a desktop build failed finds this version already there;
       # the `canary` tag then already points at it, or at a newer night's build.
-      - name: Publish the verified archive to npm
+      - name: Build server and publish to npm
         working-directory: packages/web
+        # bun publish runs prepack, including the server build.
         env:
           NPM_CONFIG_TOKEN: ${{ secrets.NPM_TOKEN }}
           VERSION: ${{ needs.prepare.outputs.version }}
@@ -557,7 +559,7 @@ jobs:
           if npm view "@openchamber/web@$VERSION" version >/dev/null 2>&1; then
             echo "@openchamber/web@$VERSION is already published."
           else
-            bun publish "./openchamber-web-${VERSION}.tgz" --access public --tag canary
+            bun publish --access public --tag canary
           fi
 
   # The phone apps are Canary only until they have store releases: the
@@ -627,20 +629,20 @@ jobs:
           node-version: '26'
 
       - name: Download update manifests
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           pattern: latest-yml-*
           path: manifests
 
       - name: Download files
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           pattern: canary-files-*
           path: files
           merge-multiple: true
 
       - name: Download Android files
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           pattern: openchamber-android-*
           path: android

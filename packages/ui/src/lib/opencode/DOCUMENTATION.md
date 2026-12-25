@@ -10,6 +10,7 @@ The domain model also exports integration connections, authentication methods,
 form fields, answers and conditions, and permission effects for shared UI consumers.
 Tool-name branching belongs in `tools.ts`; unknown plugin and MCP tools retain
 generic rendering.
+Tool file metadata readers in `toolFileMetadata.ts` work without loading the diff renderer, so history and counter code can use them outside a mounted editor.
 
 ## Invariants
 

@@ -1,7 +1,11 @@
 import { carriesFileDiffs, isEditTool, isPatchTool, isWriteTool } from '@/lib/opencode/tools';
+import { getApplyPatchFilePath, getPatchText, getToolFallbackDiff } from '@/lib/opencode/toolFileMetadata';
+import { isRecord } from '@/lib/utils';
 import { parsePatchFiles } from '@pierre/diffs';
 
 import { isToolDiffPreviewOversized } from './toolDiffPreview';
+
+export { getApplyPatchFilePath, getPatchText, getToolFallbackDiff };
 
 export type DiffPatchEntry = {
     id: string;
@@ -17,10 +21,6 @@ const GIT_DIFF_FILE_BREAK_PATTERN = /(?=^diff --git\s+)/gm;
 const GIT_DIFF_FILE_BREAK_TEST = /^diff --git\s+/m;
 const UNIFIED_DIFF_FILE_BREAK_PATTERN = /(?=^---\s+\S)/gm;
 const UNIFIED_DIFF_FILE_BREAK_TEST = /^---\s+\S/m;
-
-const isRecord = (value: unknown): value is Record<string, unknown> => {
-    return typeof value === 'object' && value !== null;
-};
 
 const normalizePatchText = (patch: string): string => {
     return patch.replace(/\r\n/g, '\n').replace(/\r/g, '\n').trim();
@@ -129,37 +129,6 @@ const normalizeLooseUnifiedPatch = (patch: string): string => {
     return recountUnifiedHunkHeaders(normalizeLooseUnifiedHunkBody(normalizeBareUnifiedHeaderLines(normalizePatchText(patch))));
 };
 
-export const getPatchText = (value: unknown): string | undefined => {
-    if (typeof value === 'string') {
-        return /\S/.test(value) ? value : undefined;
-    }
-
-    if (isRecord(value)) {
-        const patch = value.patch;
-        if (typeof patch === 'string') {
-            return /\S/.test(patch) ? patch : undefined;
-        }
-    }
-
-    return undefined;
-};
-
-export const getApplyPatchFilePath = (file: unknown): string | null => {
-    if (!isRecord(file)) {
-        return null;
-    }
-
-    return typeof file.file === 'string'
-        ? file.file
-        : typeof file.movePath === 'string'
-            ? file.movePath
-            : typeof file.filePath === 'string'
-                ? file.filePath
-                : typeof file.relativePath === 'string'
-                    ? file.relativePath
-                    : null;
-};
-
 const readInputPath = (input: Record<string, unknown> | undefined): string | null => (
     typeof input?.path === 'string'
         ? input.path
@@ -239,14 +208,6 @@ export const getPrimaryDiffFromMetadata = (
     }
 
     return getPatchText(metadata.patch) ?? getPatchText(metadata.diff);
-};
-
-export const getToolFallbackDiff = (metadata: Record<string, unknown> | undefined): string | undefined => {
-    const fileDiff = isRecord(metadata?.filediff) ? metadata.filediff : undefined;
-    return getPatchText(metadata?.patch)
-        ?? getPatchText(metadata?.diff)
-        ?? getPatchText(fileDiff?.patch)
-        ?? getPatchText(fileDiff?.diff);
 };
 
 export const extractFirstChangedLineFromDiff = (diffText: string): number | undefined => {

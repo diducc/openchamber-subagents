@@ -3,6 +3,8 @@ import { describe, expect, test } from 'bun:test';
 import type { AssistantMessage, Message, Session, TextPart, ToolPart, UserMessage } from '@/lib/opencode/model';
 import type { PendingBlockingRequests } from '@/sync/global-blocking-requests';
 import { buildAgentActivityTimeline, type BuildAgentActivityInput } from './agentActivityTimeline';
+import { collectAgentFileChanges, findRecordedOverlap, groupAgentFileChanges } from './agentImpact';
+import { buildAgentHierarchySnapshot } from './agentHierarchy';
 
 type ShellMsg = Extract<Message, { role: 'shell' }>;
 type CompactionMsg = Extract<Message, { role: 'compaction' }>;
@@ -69,6 +71,82 @@ const makeToolPart = (
 });
 
 describe('buildAgentActivityTimeline', () => {
+  test('attributes recorded tool diffs to three subagents without Git or a working-file read', () => {
+    const root = makeSession({ id: 'root' });
+    const sessions = ['frontend', 'backend', 'tests'].map((id) => makeSession({ id, parentID: root.id, agent: id }));
+    const snapshot = buildAgentHierarchySnapshot({
+      sessions: [root, ...sessions],
+      resolveSessionDirectory: (session) => session.directory,
+      statusById: new Map(),
+      blockingBySession: new Map(),
+      liveCallsBySession: new Map(),
+      timingStartedAt: new Map(),
+      timingSettledMs: new Map(),
+      mountedRecordsBySession: new Map(),
+      projects: [],
+      providersForDirectory: () => [],
+      agentsForDirectory: () => [],
+    });
+    const run = (id: string, files: Array<{ file: string; status: string; patch?: string; movePath?: string }>, includePrompt = true) => {
+      const session = sessions.find((session) => session.id === id);
+      const node = snapshot.nodesById.get(id);
+      if (!session || !node) throw new Error(`Unknown test session ${id}`);
+      const prompt = makeUserMsg(`${id}-prompt`, id, 1000);
+      const reply = makeAssistantMsg(`${id}-reply`, id, 1200, { agent: id });
+      const edit = makeToolPart('edit', reply.id, id, 'patch', {
+        status: 'completed', input: {}, output: 'patched', time: { start: 1900, end: 2000 }, metadata: { files },
+      });
+      const read = makeToolPart('read', reply.id, id, 'read', {
+        status: 'completed', input: { path: 'README.md' }, output: 'read', time: { start: 1500, end: 1600 },
+      });
+      const failedEdit = makeToolPart('failed', reply.id, id, 'edit', {
+        status: 'error', input: { path: 'unchanged.ts' }, error: 'failed', time: { start: 2100, end: 2200 },
+      });
+      const staleEdit = makeToolPart('edit-running', reply.id, id, 'patch', {
+        status: 'running', input: {}, time: { start: 1900 },
+      }, edit.callID);
+      const entries = buildAgentActivityTimeline({
+        session,
+        messages: includePrompt ? [prompt, reply] : [reply],
+        partsByMessage: {
+          [prompt.id]: [makeTextPart('prompt', prompt.id, id, `Work assigned to ${id}`)],
+          [reply.id]: [staleEdit, read, edit, { ...edit, id: 'replayed-part' }, failedEdit],
+        },
+        rawStatus: { type: 'idle' },
+        blocking: undefined,
+      });
+      expect(entries.filter((entry) => entry.toolName).map((entry) => entry.timestamp)).toEqual([1500, 1900, 2100]);
+      return collectAgentFileChanges(node, entries);
+    };
+    const localBaseline = '--- AuthService.ts\n+++ AuthService.ts\n@@ -8,1 +8,1 @@\n-user local change\n+agent A\n';
+    const secondChange = '--- AuthService.ts\n+++ AuthService.ts\n@@ -8,1 +8,1 @@\n-agent A\n+agent B\n';
+    const front = run('frontend', [
+      { file: 'Login.tsx', status: 'added', patch: '--- /dev/null\n+++ Login.tsx\n@@ -0,0 +1,1 @@\n+login\n' },
+      { file: 'LegacyAuth.ts', movePath: 'AuthService.ts', status: 'modified', patch: localBaseline },
+    ]);
+    const back = run('backend', [
+      { file: 'database.ts', status: 'deleted', patch: '--- database.ts\n+++ /dev/null\n@@ -1,1 +0,0 @@\n-old\n' },
+      { file: '/workspace/app/AuthService.ts', status: 'modified', patch: secondChange },
+    ]);
+    const tests = run('tests', [{ file: 'tests/auth.test.ts', status: 'modified' }], false);
+    const report = groupAgentFileChanges([...front, ...back, ...tests]);
+    expect(report.byFile.size).toBe(4);
+    expect(report.byAgent.size).toBe(3);
+    expect(report.shared.map(([path]) => path)).toEqual(['/workspace/app/AuthService.ts']);
+    expect(report.shared[0]?.[1].map((change) => [change.sessionId, change.entry.prompt?.text, change.patch])).toEqual([
+      ['frontend', 'Work assigned to frontend', localBaseline],
+      ['backend', 'Work assigned to backend', secondChange],
+    ]);
+    expect(findRecordedOverlap(report.shared[0]?.[1] ?? [])).toEqual([]);
+    const laterBack = { ...back[1], entry: { ...back[1].entry, timestamp: 2100, endTimestamp: 2200 } };
+    expect(findRecordedOverlap([front[1], laterBack])).toEqual([8]);
+    expect(front[0]?.operation).toBe('added');
+    expect(front[1]).toMatchObject({ operation: 'renamed', path: '/workspace/app/AuthService.ts' });
+    expect(back[0]?.operation).toBe('deleted');
+    expect(tests[0]?.entry.prompt).toBeUndefined();
+    expect(tests[0]?.patch).toBeUndefined();
+  });
+
   test('orders session start, prompts, switches, tools, shell/compaction/idle, errors, and blocking states chronologically', () => {
     const session = makeSession({
       id: 'sess-1',
@@ -435,5 +513,103 @@ describe('buildAgentActivityTimeline', () => {
     ]);
     expect(entries[1]?.title).toBe(`${'a'.repeat(177)}...`);
     expect(entries[1]?.title.length).toBe(180);
+  });
+
+  test('handles incomplete historical data without inventing prompts, timestamps, or diffs', () => {
+    const session = makeSession({
+      id: 'sess-incomplete',
+      time: { created: 1000, updated: 1000 },
+    });
+    const node = buildAgentHierarchySnapshot({
+      sessions: [session],
+      resolveSessionDirectory: (s) => s.directory,
+      statusById: new Map(),
+      blockingBySession: new Map(),
+      liveCallsBySession: new Map(),
+      timingStartedAt: new Map(),
+      timingSettledMs: new Map(),
+      mountedRecordsBySession: new Map(),
+      projects: [],
+      providersForDirectory: () => [],
+      agentsForDirectory: () => [],
+    }).nodesById.get('sess-incomplete');
+    if (!node) throw new Error('Expected node');
+
+    const reply = makeAssistantMsg('m-reply', 'sess-incomplete', 2000, {
+      agent: undefined,
+      providerID: undefined,
+      modelID: undefined,
+    });
+    const writeWithoutTimeOrPatch = makeToolPart('w-1', reply.id, 'sess-incomplete', 'write', {
+      status: 'completed',
+      input: { filePath: 'src/notes.md' },
+      output: 'Wrote file successfully: src/notes.md',
+    } as unknown as ToolPart['state']);
+
+    const entries = buildAgentActivityTimeline({
+      session,
+      messages: [reply],
+      partsByMessage: { [reply.id]: [writeWithoutTimeOrPatch] },
+      rawStatus: { type: 'idle' },
+      blocking: undefined,
+    });
+
+    const toolEntry = entries.find((entry) => entry.toolName === 'write');
+    expect(toolEntry).toBeDefined();
+    expect(toolEntry?.timestamp).toBe(2000);
+    expect(toolEntry?.endTimestamp).toBeNull();
+    expect(toolEntry?.prompt).toBeUndefined();
+
+    const changes = collectAgentFileChanges(node, entries);
+    expect(changes).toHaveLength(1);
+    expect(changes[0]?.operation).toBe('modified');
+    expect(changes[0]?.patch).toBeUndefined();
+    expect(changes[0]?.entry.prompt).toBeUndefined();
+  });
+
+  test('emits live file changes while edit and write tools are still running', () => {
+    const session = makeSession({
+      id: 'sess-live',
+      time: { created: 1000, busy: 1100, updated: 1500 },
+    });
+    const node = buildAgentHierarchySnapshot({
+      sessions: [session],
+      resolveSessionDirectory: (s) => s.directory,
+      statusById: new Map(),
+      blockingBySession: new Map(),
+      liveCallsBySession: new Map(),
+      timingStartedAt: new Map(),
+      timingSettledMs: new Map(),
+      mountedRecordsBySession: new Map(),
+      projects: [],
+      providersForDirectory: () => [],
+      agentsForDirectory: () => [],
+    }).nodesById.get('sess-live');
+    if (!node) throw new Error('Expected node');
+
+    const prompt = makeUserMsg('u-live', 'sess-live', 1100);
+    const reply = makeAssistantMsg('a-live', 'sess-live', 1200, { agent: 'coder' });
+    const runningEdit = makeToolPart('e-live', reply.id, 'sess-live', 'edit', {
+      status: 'running',
+      input: { filePath: 'src/live.ts' },
+      time: { start: 1300 },
+    });
+
+    const entries = buildAgentActivityTimeline({
+      session,
+      messages: [prompt, reply],
+      partsByMessage: {
+        [prompt.id]: [makeTextPart('p-live', prompt.id, 'sess-live', 'Update live.ts')],
+        [reply.id]: [runningEdit],
+      },
+      rawStatus: { type: 'busy' },
+      blocking: undefined,
+    });
+
+    const changes = collectAgentFileChanges(node, entries);
+    expect(changes).toHaveLength(1);
+    expect(changes[0]?.live).toBe(true);
+    expect(changes[0]?.path).toBe('/workspace/app/src/live.ts');
+    expect(changes[0]?.entry.prompt?.text).toBe('Update live.ts');
   });
 });

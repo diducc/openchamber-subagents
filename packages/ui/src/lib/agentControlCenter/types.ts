@@ -1,4 +1,5 @@
 import type { Session, SessionStatus } from '@/lib/opencode/model';
+import type { ToolFileChange } from './agentImpact';
 
 export type AgentControlStatus = 'active' | 'waiting' | 'completed' | 'error' | 'idle';
 
@@ -167,6 +168,9 @@ export type AgentActivityEntry = {
   title: string;
   detail: string | null;
   filePaths?: readonly string[];
+  fileChanges?: readonly ToolFileChange[];
+  agent?: string;
+  prompt?: { id: string; text: string | null };
   command?: string;
   toolName?: string;
   subagentSessionId?: string;

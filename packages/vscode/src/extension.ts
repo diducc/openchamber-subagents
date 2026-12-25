@@ -18,7 +18,7 @@ import { disposeOutputChannel, getOutputChannel } from './outputChannel';
 import { stopGitProcesses } from './bridge-git-process-runtime';
 import { registerGenerateCommitMessageCommand } from './scmCommitMessage';
 import { createSessionNotifier } from './sessionNotifications';
-import { newSessionTabArgsSchema, openAgentControlCenterArgsSchema, openSessionInEditorArgsSchema } from './bridge-vscode-policy';
+import { activeChatDirectorySchema, newSessionTabArgsSchema, openAgentControlCenterArgsSchema, openSessionInEditorArgsSchema } from './bridge-vscode-policy';
 import { vscodeSettingsNavigationSchema, type VSCodeSettingsNavigation } from '../../ui/src/lib/settings/vscodeNavigation';
 
 let chatViewProvider: ChatViewProvider | undefined;
@@ -39,6 +39,7 @@ let outputChannel: vscode.OutputChannel | undefined;
 
 let activeSessionId: string | null = null;
 let activeSessionTitle: string | null = null;
+let activeSessionDirectory: string | null = null;
 
 const t = vscode.l10n.t;
 
@@ -281,20 +282,29 @@ export async function activate(context: vscode.ExtensionContext) {
       const parsed = openAgentControlCenterArgsSchema.safeParse(args);
       const rawTarget = parsed.success && parsed.data.length > 0 ? parsed.data[0] : undefined;
       const target = rawTarget && typeof rawTarget === 'object' ? rawTarget : undefined;
-      sessionEditorProvider?.showAgentControlCenter(target);
+      sessionEditorProvider?.showAgentControlCenter(target ?? {
+        sessionId: activeSessionId ?? undefined,
+        directory: activeSessionDirectory ?? undefined,
+      });
     })
   );
 
   context.subscriptions.push(
-    vscode.commands.registerCommand('openchamber.setActiveSession', (sessionId: unknown, title?: unknown) => {
+    vscode.commands.registerCommand('openchamber.setActiveSession', (sessionId: unknown, title?: unknown, context?: unknown) => {
+      const previousSessionId = activeSessionId;
+      const previousDirectory = activeSessionDirectory;
       if (typeof sessionId === 'string' && sessionId.trim().length > 0) {
         activeSessionId = sessionId.trim();
         activeSessionTitle = typeof title === 'string' && title.trim().length > 0 ? title.trim() : null;
-        return;
+      } else {
+        activeSessionId = null;
+        activeSessionTitle = null;
       }
-
-      activeSessionId = null;
-      activeSessionTitle = null;
+      const parsed = activeChatDirectorySchema.safeParse(context);
+      activeSessionDirectory = parsed.success ? parsed.data.directory : null;
+      if (activeSessionId !== previousSessionId || activeSessionDirectory !== previousDirectory) {
+        sessionEditorProvider?.setAgentControlCenterSession(activeSessionId, activeSessionDirectory);
+      }
     })
   );
 

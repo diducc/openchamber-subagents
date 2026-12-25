@@ -1325,7 +1325,7 @@ export interface EditorAPI {
     original: string,
     modified: string,
     label?: string,
-    options?: { line?: number; patch?: string; snapshot?: boolean },
+    options?: { line?: number; patch?: string; snapshot?: boolean | 'recorded-patch' },
   ): Promise<void>;
 }
 

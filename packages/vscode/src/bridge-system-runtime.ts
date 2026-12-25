@@ -20,7 +20,7 @@ import { sessionNotificationSchema } from './sessionNotifications';
 import { getOpenCodeUpgradeStatus, upgradeManagedOpenCode } from './opencode-upgrade-runtime';
 import { normalizeWindowsDriveLetter, pathsEqualWithNormalizedDriveLetter } from './pathUtils';
 import { resolveWorkspaceFolders } from './workspaceResolver';
-import { fileSidesFromFullPatch, isFileDeletionPatch, reconstructOriginalContentFromPatch } from './patchReconstruction';
+import { fileSidesFromFullPatch, fileSidesFromRecordedPatch, isFileDeletionPatch, reconstructOriginalContentFromPatch } from './patchReconstruction';
 import type { BridgeContext, BridgeResponse } from './bridge';
 import { ENTERPRISE_MODE_ERROR, isEnterpriseMode, publicEnterprisePolicy } from '../../web/server/lib/enterprise-mode.js';
 import { isDoNotTrackSet, isUsageReportingAllowed } from '../../web/server/lib/usage-reporting.js';
@@ -379,12 +379,18 @@ export async function handleSystemBridgeMessage(
         label?: string;
         line?: number;
         patch?: string;
-        snapshot?: boolean;
+        snapshot?: boolean | 'recorded-patch';
       };
       try {
         let modifiedUri = vscode.Uri.file(modified);
         const patchText = typeof patch === 'string' && patch.trim().length > 0 ? patch : undefined;
-        const sides = snapshot === true && patchText !== undefined ? fileSidesFromFullPatch(patchText) : null;
+        const recordedPatch = snapshot === 'recorded-patch';
+        const sides = patchText === undefined ? null
+          : recordedPatch ? fileSidesFromRecordedPatch(patchText)
+            : snapshot === true ? fileSidesFromFullPatch(patchText) : null;
+        if (recordedPatch && !sides) {
+          return { id, type, success: false, error: 'No recorded diff hunks' };
+        }
         let originalUri = original ? vscode.Uri.file(original) : modifiedUri;
 
         if (sides) {

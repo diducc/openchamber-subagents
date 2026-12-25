@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { devtools, persist } from 'zustand/middleware';
 import { getRuntimeKey } from '@/lib/runtime-switch';
+import type { AgentScopeMode } from '@/lib/agentControlCenter/agentScope';
 import type {
   AgentControlTab,
   AgentFilterOptions,
@@ -32,9 +33,13 @@ type RuntimeControlCenterSnapshot = {
   updatedAt: number;
 };
 
+export type AgentReviewStatus = 'approved' | 'needs-changes';
+
 type AgentControlCenterState = {
   isOpen: boolean;
   isFullscreen: boolean;
+  scopeMode: AgentScopeMode;
+  hostTarget: { sessionId: string | null; directory: string | null } | null | undefined;
   selectedSessionId: string | null;
   selectedSessionDirectory: string | null;
   activeTab: AgentControlTab;
@@ -43,6 +48,7 @@ type AgentControlCenterState = {
   sidebarWidth: number;
   activeRuntimeKey: string;
   runtimeSnapshots: Record<string, RuntimeControlCenterSnapshot>;
+  reviewStatuses: Record<string, AgentReviewStatus>;
 };
 
 type OpenControlCenterOptions = {
@@ -58,6 +64,8 @@ type AgentControlCenterActions = {
   toggleFullscreen: () => void;
   selectAgent: (sessionId: string | null, directory?: string | null) => void;
   setActiveTab: (tab: AgentControlTab) => void;
+  setScopeMode: (mode: AgentScopeMode) => void;
+  setHostTarget: (target: AgentControlCenterState['hostTarget']) => void;
   toggleExpanded: (sessionId: string) => void;
   expandIds: (sessionIds: readonly string[]) => void;
   collapseAll: () => void;
@@ -69,6 +77,7 @@ type AgentControlCenterActions = {
   setSubagentsOnly: (only: boolean) => void;
   resetFilters: () => void;
   setSidebarWidth: (width: number) => void;
+  setReviewStatus: (changeId: string, status: AgentReviewStatus | null) => void;
   resetForRuntimeSwitch: (runtimeKey: string) => void;
 };
 
@@ -106,6 +115,8 @@ export const useAgentControlCenterStore = create<AgentControlCenterStore>()(
       (set) => ({
         isOpen: false,
         isFullscreen: false,
+        scopeMode: 'session',
+        hostTarget: undefined,
         selectedSessionId: null,
         selectedSessionDirectory: null,
         activeTab: 'chat',
@@ -114,6 +125,7 @@ export const useAgentControlCenterStore = create<AgentControlCenterStore>()(
         sidebarWidth: DEFAULT_SIDEBAR_WIDTH,
         activeRuntimeKey: getRuntimeKey(),
         runtimeSnapshots: {},
+        reviewStatuses: {},
 
         openControlCenter: (options) =>
           set((state) => ({
@@ -145,6 +157,13 @@ export const useAgentControlCenterStore = create<AgentControlCenterStore>()(
           })),
 
         setActiveTab: (activeTab) => set({ activeTab }),
+        setScopeMode: (scopeMode) => set((state) => ({
+          scopeMode,
+          selectedSessionId: null,
+          selectedSessionDirectory: null,
+          filters: { ...state.filters, projectDirectory: 'all', rootSessionId: 'all' },
+        })),
+        setHostTarget: (hostTarget) => set({ hostTarget }),
 
         toggleExpanded: (sessionId) =>
           set((state) => {
@@ -193,6 +212,18 @@ export const useAgentControlCenterStore = create<AgentControlCenterStore>()(
 
         setSidebarWidth: (width) => set({ sidebarWidth: clampSidebarWidth(width) }),
 
+        setReviewStatus: (changeId, status) =>
+          set((state) => {
+            if (!changeId) return state;
+            const next = { ...state.reviewStatuses };
+            if (status === null) {
+              delete next[changeId];
+            } else {
+              next[changeId] = status;
+            }
+            return { reviewStatuses: next };
+          }),
+
         resetForRuntimeSwitch: (runtimeKey) =>
           set((state) => {
             if (!runtimeKey || runtimeKey === state.activeRuntimeKey) return state;
@@ -210,6 +241,8 @@ export const useAgentControlCenterStore = create<AgentControlCenterStore>()(
             const restored = nextSnapshots[runtimeKey];
             return {
               activeRuntimeKey: runtimeKey,
+              scopeMode: 'session',
+              hostTarget: null,
               runtimeSnapshots: nextSnapshots,
               selectedSessionId: restored?.selectedSessionId ?? null,
               selectedSessionDirectory: restored?.selectedSessionDirectory ?? null,

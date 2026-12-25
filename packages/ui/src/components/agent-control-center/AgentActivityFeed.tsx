@@ -39,7 +39,7 @@ const KIND_ICON = {
   completed: 'checkbox-circle',
 } satisfies Record<AgentActivityKind, IconName>;
 
-const resolveActivityTitle = (entry: AgentActivityEntry, t: TranslateFn): string => {
+export const resolveActivityTitle = (entry: AgentActivityEntry, t: TranslateFn): string => {
   switch (entry.kind) {
     case 'started':
       return t('agentControlCenter.activity.started');

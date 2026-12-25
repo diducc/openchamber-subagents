@@ -1679,9 +1679,7 @@ onCommand('openAgentControlCenterSession', (payload) => {
   const sessionId = typeof record?.sessionId === 'string' && record.sessionId.trim() ? record.sessionId.trim() : null;
   const directory = typeof record?.directory === 'string' && record.directory.trim() ? record.directory.trim() : null;
   void import('@/stores/useAgentControlCenterStore').then(({ useAgentControlCenterStore }) => {
-    useAgentControlCenterStore.getState().openControlCenter(
-      sessionId ? { sessionId, directory } : undefined,
-    );
+    useAgentControlCenterStore.getState().setHostTarget({ sessionId, directory });
   });
 });
 

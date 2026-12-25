@@ -23,10 +23,12 @@ import { ActiveEditorFileBroadcast } from './activeEditorFileBroadcast';
 import { clearSettingsShortcutFocus, handleSettingsShortcutFocus } from './settingsShortcutFocus';
 import {
   openOrRevealAgentControlCenterPanel,
+  updateAgentControlCenterTarget,
   type AgentControlCenterPanelState,
   type AgentControlCenterPanelTarget,
 } from './agentControlCenterPanel';
 import {
+  allowedVSCodeCommandSchema,
   commandEnvelopeSchema,
   settingsReadyCommandSchema,
   updateSessionEditorTitleCommandSchema,
@@ -57,6 +59,7 @@ type SessionPanelState = {
   pendingLineComments: LineCommentPayload[];
   pendingCommands: PanelCommand[];
   pendingNavigation?: { sessionId: string; target: TabNavigation };
+  activeDirectory?: string | null;
   selectedSessionId?: string;
   webviewReady?: boolean;
 };
@@ -163,13 +166,21 @@ export class SessionEditorPanelProvider {
   }
 
   public showAgentControlCenter(target?: AgentControlCenterPanelTarget): void {
+    const directory = target?.directory ?? this._openCodeManager?.getWorkingDirectory();
     this._agentControlCenterPanel = openOrRevealAgentControlCenterPanel({
       existing: this._agentControlCenterPanel,
-      target,
+      target: target?.sessionId ? target : { directory },
       createPanel: (viewType, title, col) => this._newPanel(viewType, title, col),
       bindPanel: (state) => this._bindPanel(state),
-      buildHtml: (webview) => this._getHtmlForWebview(webview, target?.sessionId ?? null, undefined, target?.directory ?? this._openCodeManager?.getWorkingDirectory(), 'agentControlCenter'),
+      buildHtml: (webview) => this._getHtmlForWebview(webview, target?.sessionId ?? null, undefined, directory, 'agentControlCenter'),
       title: t('Agent Control Center'),
+    });
+  }
+
+  public setAgentControlCenterSession(sessionId: string | null, directory?: string | null): void {
+    updateAgentControlCenterTarget(this._agentControlCenterPanel, {
+      sessionId: sessionId ?? undefined,
+      directory: directory ?? undefined,
     });
   }
 
@@ -316,6 +327,7 @@ export class SessionEditorPanelProvider {
       kind: 'session',
       id: panelId,
       sessionId: target.kind === 'session' ? target.sessionId : null,
+      activeDirectory: target.kind === 'draft' ? target.draft.directory : undefined,
       resource,
       panel,
       sseStreams: new Map(),
@@ -373,6 +385,9 @@ export class SessionEditorPanelProvider {
       if (!event.webviewPanel.visible) clearSettingsShortcutFocus(webview);
       if (state.kind === 'session' && event.webviewPanel.active) {
         this._lastActivePanelId = state.id;
+        void vscode.commands.executeCommand('openchamber.setActiveSession', state.selectedSessionId ?? state.sessionId, state.panel.title, {
+          directory: state.activeDirectory ?? null,
+        });
       }
       this._postViewerState(state);
     }, null, this._context.subscriptions);
@@ -402,6 +417,7 @@ export class SessionEditorPanelProvider {
         if (state.kind === 'settings') state.ready = false;
         if (state.kind === 'session') state.selectedSessionId = undefined;
         this._sendCachedStateToPanel(state);
+        if (state.kind === 'agentControlCenter') updateAgentControlCenterTarget(state, state.target);
       }
 
       if (state.kind === 'session') {
@@ -435,6 +451,16 @@ export class SessionEditorPanelProvider {
 
       if (state.kind === 'session' && message.type === 'vscode:command') {
         const envelope = commandEnvelopeSchema.safeParse(message.payload);
+        if (envelope.success && envelope.data.command === 'openchamber.setActiveSession') {
+          const selection = allowedVSCodeCommandSchema.safeParse(message.payload);
+          if (selection.success && selection.data.command === 'openchamber.setActiveSession') {
+            state.activeDirectory = selection.data.args[2]?.directory ?? null;
+          }
+          if (selection.success && !state.panel.active) {
+            this._postResponse(state, { id: message.id, type: message.type, success: true });
+            return;
+          }
+        }
         if (envelope.success && envelope.data.command === 'openchamber.updateSessionEditorTitle') {
           if (this._panels.get(state.id) !== state) return;
           const parsed = updateSessionEditorTitleCommandSchema.safeParse(message.payload);

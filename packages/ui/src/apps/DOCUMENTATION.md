@@ -53,7 +53,7 @@
 - Notification commands and initial session tabs in VS Code use the shared session opener, so a `/btw` fork opens its parent and expands the panel mounted in the shared composer. Notification commands also reveal the chat view.
 - The expanded VS Code layout uses the shared `useUIStore` sidebar state (`isSidebarOpen`, `sidebarWidth`). Only the drag preview is local.
 - A sessions-sheet row is never a scroll container of its own: it clips with `oc-row-clip`, and the two-line row's 54 px box ends flush with the 32 px chevron at `top: 22`, so a drag that starts on a row scrolls the list.
-- When the VS Code extension host mounts `panelType === 'agentControlCenter'`, `VSCodeApp` boots live global session sync without writing main-chat session selection, and syncs targeted agent selections from `openAgentControlCenterSession` into `useAgentControlCenterStore`.
+- The VS Code `agentControlCenter` root uses live global session sync. `openAgentControlCenterSession` updates its transient session context without writing main-chat or inspection selection.
 
 ### Boot, runtime changes and mini chat
 

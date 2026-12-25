@@ -12,6 +12,7 @@ import {
 import type { PendingBlockingRequests } from '@/sync/global-blocking-requests';
 import { summarizeOpenCodeError } from '@/sync/session-error-log';
 import type { AgentActivityEntry, AgentActivityKind, AgentActivityStatus } from './types';
+import { readToolFileChanges } from './agentImpact';
 
 export type BuildAgentActivityInput = {
   session: Session | null | undefined;
@@ -53,8 +54,36 @@ const extractToolFilePaths = (part: ToolPart): string[] => {
   if (normalized === OPENCODE_TOOLS.patch) {
     return patchInputFiles(part.state.input);
   }
-  const single = textInputField(part, ['filePath', 'file_path', 'path']);
+  const single = textInputField(part, ['filePath', 'file_path', 'path', 'target_file', 'filename', 'file']);
   return single ? [single] : [];
+};
+
+const extractShellFileChanges = (command: string | undefined, isLive: boolean): ReturnType<typeof readToolFileChanges> | undefined => {
+  if (!command) return undefined;
+  const results: ReturnType<typeof readToolFileChanges> = [];
+  const seen = new Set<string>();
+  const add = (rawPath: string, operation: 'write' | 'deleted') => {
+    const cleaned = rawPath.replace(/^["']|["']$/g, '').trim();
+    if (!cleaned || cleaned.startsWith('-') || cleaned.startsWith('$') || cleaned.includes('*') || cleaned === '/dev/null') return;
+    const key = `${operation}:${cleaned}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    results.push({ path: cleaned, operation, ...(isLive ? { live: true } : {}) });
+  };
+
+  for (const match of command.matchAll(/(?:^|[\s;&|])>>?\s*([^\s;&|]+)/g)) {
+    if (match[1]) add(match[1], 'write');
+  }
+  for (const match of command.matchAll(/(?:^|[\s;&|])(?:tee|touch)\s+(?:-[a-zA-Z]+\s+)*([^\s;&|]+)/g)) {
+    if (match[1]) add(match[1], 'write');
+  }
+  for (const match of command.matchAll(/(?:^|[\s;&|])rm\s+((?:-[a-zA-Z]+\s+)*[^;&|\n]+)/g)) {
+    const args = match[1]?.split(/\s+/) ?? [];
+    for (const arg of args) {
+      if (arg && !arg.startsWith('-')) add(arg, 'deleted');
+    }
+  }
+  return results.length > 0 ? results : undefined;
 };
 
 const classifyToolActivity = (part: ToolPart): AgentActivityKind => {
@@ -83,7 +112,7 @@ const formatToolDescriptionText = (part: ToolPart): string | null => {
   }
 };
 
-const userPromptText = (parts: readonly Part[]): string | null => {
+export const userPromptText = (parts: readonly Part[]): string | null => {
   const chunks: string[] = [];
   for (const part of parts) {
     if (part.type === 'text' && part.text.trim()) {
@@ -91,19 +120,24 @@ const userPromptText = (parts: readonly Part[]): string | null => {
     }
   }
   if (chunks.length === 0) return null;
-  const combined = chunks.join(' ').replace(/\s+/g, ' ').trim();
-  return combined.length > 180 ? `${combined.slice(0, 177)}...` : combined;
+  return chunks.join('\n\n');
 };
 
 const validTimestamp = (value: number | undefined | null): number | null => (
-  value !== undefined && value !== null && Number.isFinite(value) && value > 0 ? value : null
+  value !== undefined && value !== null && value > 0 && value <= 8.64e15 ? value : null
 );
+
+function toolEnd(part: ToolPart): number | null {
+  const { state } = part;
+  return state.status === 'completed' || state.status === 'error' ? validTimestamp(state.time?.end) : null;
+}
 
 export function buildAgentActivityTimeline(input: BuildAgentActivityInput): AgentActivityEntry[] {
   const { session, messages, partsByMessage, rawStatus, blocking, startedAtFallback } = input;
   const entries: AgentActivityEntry[] = [];
   const seenIds = new Set<string>();
   let seq = 0;
+  let prompt: AgentActivityEntry['prompt'];
 
   const pushEntry = (entry: Omit<AgentActivityEntry, 'order'>): void => {
     if (seenIds.has(entry.id)) return;
@@ -130,12 +164,15 @@ export function buildAgentActivityTimeline(input: BuildAgentActivityInput): Agen
   }
 
   for (const message of messages) {
+    if (session && message.sessionID !== session.id) continue;
     const msgTime = validTimestamp(message.time.created);
     const parts = partsByMessage[message.id] ?? [];
 
     if (message.role === 'user') {
-      const prompt = userPromptText(parts);
-      if (prompt) {
+      if (message.pending) continue;
+      prompt = { id: message.id, text: userPromptText(parts) };
+      if (prompt.text) {
+        const preview = prompt.text.replace(/\s+/g, ' ');
         pushEntry({
           id: `msg:prompt:${message.id}`,
           timestamp: msgTime,
@@ -143,8 +180,9 @@ export function buildAgentActivityTimeline(input: BuildAgentActivityInput): Agen
           durationMs: null,
           kind: 'prompt',
           status: 'completed',
-          title: prompt,
+          title: preview.length > 180 ? `${preview.slice(0, 177)}...` : preview,
           detail: null,
+          prompt,
         });
       }
       continue;
@@ -213,8 +251,10 @@ export function buildAgentActivityTimeline(input: BuildAgentActivityInput): Agen
     }
 
     if (message.role === 'idle') {
+      prompt = undefined;
       const errSummary = summarizeOpenCodeError(message.error);
       const failed = message.outcome === 'failed';
+      if (message.outcome === 'interrupted') continue;
       pushEntry({
         id: `msg:idle:${message.id}`,
         timestamp: msgTime,
@@ -232,11 +272,17 @@ export function buildAgentActivityTimeline(input: BuildAgentActivityInput): Agen
       continue;
     }
 
+    const calls = new Map<string, ToolPart>();
     for (const part of parts) {
-      if (part.type !== 'tool') continue;
+      if (part.type !== 'tool' || part.sessionID !== message.sessionID || part.messageID !== message.id) continue;
+      const callId = part.callID || part.id;
+      const previous = calls.get(callId);
+      if (!previous || (toolEnd(part) ?? 0) > (toolEnd(previous) ?? 0)) calls.set(callId, part);
+    }
+    for (const [callId, part] of calls) {
       const state = part.state;
       const startTs = ('time' in state && state.time ? validTimestamp(state.time.start) : null) ?? msgTime;
-      const endTs = ('time' in state && 'end' in state.time ? validTimestamp(state.time.end) : null);
+      const endTs = toolEnd(part);
       const durationMs = startTs && endTs && endTs >= startTs ? endTs - startTs : null;
       const kind = classifyToolActivity(part);
       const filePaths = extractToolFilePaths(part);
@@ -259,8 +305,12 @@ export function buildAgentActivityTimeline(input: BuildAgentActivityInput): Agen
         entryStatus = 'completed';
       }
 
+      const shellChanges = kind === 'tool_shell' && (state.status === 'completed' || state.status === 'running' || state.status === 'pending')
+        ? extractShellFileChanges(command, state.status === 'running' || state.status === 'pending')
+        : undefined;
+
       pushEntry({
-        id: `part:tool:${message.id}:${part.id || part.callID}`,
+        id: `part:tool:${message.id}:${callId}`,
         timestamp: startTs,
         endTimestamp: endTs,
         durationMs,
@@ -269,6 +319,9 @@ export function buildAgentActivityTimeline(input: BuildAgentActivityInput): Agen
         title: subagentLabel ? `${part.tool} (${subagentLabel})` : part.tool,
         detail: errorDetail ?? detailText,
         filePaths: filePaths.length > 0 ? filePaths : undefined,
+        fileChanges: kind === 'tool_edit' ? readToolFileChanges(part, filePaths) : shellChanges,
+        agent: message.agent || undefined,
+        prompt,
         command,
         toolName: part.tool,
         subagentSessionId: childId,
@@ -294,7 +347,7 @@ export function buildAgentActivityTimeline(input: BuildAgentActivityInput): Agen
   for (const permission of blocking?.permissions ?? []) {
     pushEntry({
       id: `blocking:permission:${permission.id}`,
-      timestamp: nowHint,
+      timestamp: null,
       endTimestamp: null,
       durationMs: null,
       kind: 'permission',
@@ -307,7 +360,7 @@ export function buildAgentActivityTimeline(input: BuildAgentActivityInput): Agen
   for (const form of blocking?.forms ?? []) {
     pushEntry({
       id: `blocking:form:${form.id}`,
-      timestamp: nowHint,
+      timestamp: null,
       endTimestamp: null,
       durationMs: null,
       kind: 'form',

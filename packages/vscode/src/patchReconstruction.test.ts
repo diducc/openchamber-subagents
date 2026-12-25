@@ -1,6 +1,6 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { fileSidesFromFullPatch, isFileDeletionPatch, reconstructOriginalContentFromPatch } from './patchReconstruction';
+import { fileSidesFromFullPatch, fileSidesFromRecordedPatch, isFileDeletionPatch, reconstructOriginalContentFromPatch } from './patchReconstruction';
 
 const file = (...lines: string[]) => lines.join('\n');
 
@@ -84,5 +84,17 @@ describe('fileSidesFromFullPatch', () => {
     assert.equal(fileSidesFromFullPatch(file('@@ -4,2 +4,2 @@', '-x', '+y', ' z')), null);
     assert.equal(fileSidesFromFullPatch(file('@@ -1,1 +1,1 @@', '-a', '+b', '@@ -9,1 +9,1 @@', '-c', '+d')), null);
     assert.equal(fileSidesFromFullPatch('not a diff'), null);
+  });
+});
+
+describe('fileSidesFromRecordedPatch', () => {
+  test('uses the recorded local baseline and never requires the current file', () => {
+    assert.deepEqual(fileSidesFromRecordedPatch(file('@@ -15,2 +15,2 @@', ' local edit', '-previous', '+agent edit', '')), {
+      original: file('local edit', 'previous', ''),
+      modified: file('local edit', 'agent edit', ''),
+    });
+    assert.deepEqual(fileSidesFromRecordedPatch(file('@@ -0,0 +1,1 @@', '+new', '')), { original: '', modified: file('new', '') });
+    assert.deepEqual(fileSidesFromRecordedPatch(file('@@ -1,1 +0,0 @@', '-gone', '')), { original: file('gone', ''), modified: '' });
+    assert.equal(fileSidesFromRecordedPatch('missing patch'), null);
   });
 });

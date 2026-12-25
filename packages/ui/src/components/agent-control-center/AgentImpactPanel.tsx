@@ -1,170 +1,260 @@
 import React from 'react';
 
+import { getRelativeFilePath } from '@/lib/path-utils';
 import { Icon } from '@/components/icon/Icon';
 import { ButtonTooltip } from '@/components/ui/action-toolbar';
 import { Button } from '@/components/ui/button';
-import type { AgentNode, AgentHierarchySnapshot } from '@/lib/agentControlCenter/types';
-import { useAgentImpactActivity, useCloseAgentImpactOnEscape, type AgentImpactFiles } from '@/hooks/useAgentImpactPanel';
-import { useI18n } from '@/lib/i18n';
+import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { isExecutionActivity, useAgentImpactActivity, type AgentImpactActivity } from '@/hooks/useAgentImpactPanel';
+import { findRecordedOverlap, groupAgentFileChanges, type AgentFileChange } from '@/lib/agentControlCenter/agentImpact';
+import { isAgentOutcomeInExecution } from '@/lib/agentControlCenter/agentHierarchy';
+import type { AgentHierarchySnapshot, AgentNode } from '@/lib/agentControlCenter/types';
+import { getCurrentIntlLocale, useI18n, type I18nKey } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
-import { AgentStatusBadge } from './AgentStatusBadge';
+import { useAgentControlCenterStore } from '@/stores/useAgentControlCenterStore';
+import { AgentFileReview } from './AgentFileReview';
+import { AgentExecutionView } from './AgentExecutionView';
+import { AgentImpactGraph } from './AgentImpactGraph';
 
-const ActivityCollector: React.FC<{
+const VIEW_LABELS = {
+  graph: 'agentImpact.map',
+  file: 'agentImpact.byFile',
+  agent: 'agentImpact.byAgent',
+  radar: 'agentImpact.radar',
+  timeline: 'agentImpact.timeline',
+  map: 'agentControlCenter.details.hierarchy',
+  analytics: 'agentImpact.analytics',
+  tasks: 'agentImpact.tasks',
+} as const satisfies Record<string, I18nKey>;
+type View = keyof typeof VIEW_LABELS;
+const VIEW_IDS = Object.keys(VIEW_LABELS) as View[];
+const HISTORY_BATCH_SIZE = 24;
+
+const ActivityCollector = React.memo(function ActivityCollector({ node, report }: {
   node: AgentNode;
-  onFiles: (files: AgentImpactFiles) => void;
-}> = ({ node, onFiles }) => {
-  useAgentImpactActivity(node, onFiles);
+  report: (id: string, activity: AgentImpactActivity) => void;
+}) {
+  const activity = useAgentImpactActivity(node);
+  React.useEffect(() => report(node.id, activity), [activity, node.id, report]);
   return null;
-};
+});
 
 export const AgentImpactPanel: React.FC<{
   snapshot: AgentHierarchySnapshot;
+  executionStartedAt: number | null;
   onClose: () => void;
-}> = ({ snapshot, onClose }) => {
+  onConversation: (node: AgentNode) => void;
+  onDetails: (node: AgentNode) => void;
+}> = ({ snapshot, executionStartedAt, onClose, onConversation, onDetails }) => {
   const { t } = useI18n();
   const [expanded, setExpanded] = React.useState(false);
-  const [filesByAgent, setFilesByAgent] = React.useState<Record<string, AgentImpactFiles>>({});
-  useCloseAgentImpactOnEscape(onClose);
+  const [view, setView] = React.useState<View>('graph');
+  const [selected, setSelected] = React.useState<{ fileKey: string; changeId?: string } | null>(null);
+  const [agentFilter, setAgentFilter] = React.useState<string | null>(null);
+  const [activities, setActivities] = React.useState<ReadonlyMap<string, AgentImpactActivity>>(new Map());
+  const [historyLimit, setHistoryLimit] = React.useState(HISTORY_BATCH_SIZE);
+  const reviewStatuses = useAgentControlCenterStore((state) => state.reviewStatuses);
+  const timeFormatter = React.useMemo(() => new Intl.DateTimeFormat(getCurrentIntlLocale(), {
+    dateStyle: 'short',
+    timeStyle: 'medium',
+  }), [t]);
 
-  const activeNodes = React.useMemo(
-    () => [...snapshot.nodesById.values()]
-      .filter((node) => node.status === 'active' || node.status === 'waiting')
-      .slice(0, 32),
-    [snapshot.nodesById],
-  );
-
-  const reportFiles = React.useCallback((files: AgentImpactFiles) => {
-    setFilesByAgent((current) => {
-      const previous = current[files.id];
-      if (previous && previous.name === files.name && previous.status === files.status
-        && previous.paths.length === files.paths.length && previous.paths.every((path, index) => path === files.paths[index])) {
-        return current;
-      }
-      return { ...current, [files.id]: files };
-    });
+  const reportActivity = React.useCallback((id: string, activity: AgentImpactActivity) => {
+    setActivities((current) => current.get(id) === activity ? current : new Map(current).set(id, activity));
   }, []);
 
-  const report = React.useMemo(() => {
-    const owners = new Map<string, AgentImpactFiles[]>();
-    for (const agent of Object.values(filesByAgent)) {
-      for (const file of agent.paths) {
-        const list = owners.get(file) ?? [];
-        list.push(agent);
-        owners.set(file, list);
+  const { byFile, byAgent, shared } = React.useMemo(() => {
+    const changes: AgentFileChange[] = [];
+    for (const [id, node] of snapshot.nodesById) {
+      const includeAllSubagentChanges = node.isSubagent && (
+        node.status === 'active' ||
+        node.status === 'waiting' ||
+        isAgentOutcomeInExecution(node, executionStartedAt)
+      );
+      for (const change of activities.get(id)?.changes ?? []) {
+        if (includeAllSubagentChanges || isExecutionActivity(change.entry, executionStartedAt)) {
+          changes.push(change);
+        }
       }
     }
-    const conflicts = [...owners.entries()]
-      .filter(([, agents]) => agents.length > 1)
-      .sort(([left], [right]) => left.localeCompare(right));
-    return { owners, conflicts, touched: owners.size };
-  }, [filesByAgent]);
+    changes.sort((a, b) => (a.entry.endTimestamp ?? a.entry.timestamp ?? 0) - (b.entry.endTimestamp ?? b.entry.timestamp ?? 0));
+    return groupAgentFileChanges(changes);
+  }, [activities, executionStartedAt, snapshot.nodesById]);
 
-  const knownActiveIds = new Set(activeNodes.map((node) => node.id));
-  const visibleAgents = Object.values(filesByAgent)
-    .filter((agent) => knownActiveIds.has(agent.id) && agent.paths.length > 0)
-    .sort((left, right) => left.name.localeCompare(right.name));
+  const selectedFile = selected ? byFile.get(selected.fileKey) : undefined;
+  const nodes = [...snapshot.nodesById.values()];
+  const historyNodes = nodes.filter((node, index) => index < historyLimit || node.id === agentFilter || activities.has(node.id));
+  const failed = historyNodes.flatMap(({ id }) => {
+    const activity = activities.get(id);
+    return activity?.loadStatus === 'error' ? [activity] : [];
+  });
+  const loading = historyNodes.some(({ id }) => !activities.has(id) || activities.get(id)?.loadStatus === 'loading');
+  const openReview = (change: AgentFileChange) => setSelected({ fileKey: change.fileKey, changeId: change.id });
+  const expandLabel = t(expanded ? 'filesView.editor.exitFullscreen' : 'filesView.editor.fullscreen');
+
+  const renderFileButton = (changes: AgentFileChange[], focusChange?: boolean) => {
+    const change = changes[changes.length - 1];
+    const label = getRelativeFilePath(change.path, change.directory);
+    const allApproved = focusChange
+      ? reviewStatuses[change.id] === 'approved'
+      : changes.every((item) => reviewStatuses[item.id] === 'approved');
+    const authors = !focusChange ? [...new Set(changes.map((item) =>
+      snapshot.nodesById.get(item.sessionId)?.sessionTitle || item.agent,
+    ))].join(' · ') : '';
+    return (
+      <Button key={change.fileKey} type="button" variant="ghost" size="sm"
+        className="w-full min-w-0 justify-start"
+        onClick={() => setSelected({ fileKey: change.fileKey, changeId: focusChange ? change.id : undefined })}
+        title={label}
+      >
+        <Icon name="file-edit" className="size-3.5 shrink-0" aria-hidden />
+        <span className="min-w-0 flex-1 truncate text-start" dir="ltr">{label}</span>
+        {allApproved ? <Icon name="check" className="size-3.5 shrink-0 text-status-success" aria-hidden /> : null}
+        {authors ? <span dir="auto" title={authors} className="max-w-[35%] truncate text-muted-foreground">{authors}</span> : null}
+        <span className="tabular-nums text-muted-foreground">{changes.length}</span>
+      </Button>
+    );
+  };
 
   return (
-    <div className={cn('fixed inset-0 z-[90] flex items-center justify-center bg-black/45', expanded ? 'p-0' : 'p-3')} role="presentation" onMouseDown={(event) => {
-      if (event.target === event.currentTarget) onClose();
-    }}>
-      {activeNodes.map((node) => <ActivityCollector key={node.id} node={node} onFiles={reportFiles} />)}
-      <section
-        role="dialog"
-        aria-modal="true"
-        aria-label="Agent impact"
-        className={cn(
-          'flex min-h-0 flex-col overflow-hidden border border-edge-muted bg-background shadow-2xl transition-[width,height,border-radius] duration-200',
-          expanded ? 'h-full w-full rounded-none' : 'h-[min(78vh,680px)] w-[min(92vw,760px)] rounded-2xl',
-        )}
+    <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
+      <DialogContent showCloseButton={false} fullWindow={expanded}
+        layerClassName={expanded ? 'z-[90] p-0' : 'z-[90]'}
+        backdropProps={{ className: 'z-[90]' }}
+        className={cn('min-w-0 gap-0 overflow-hidden p-0', expanded ? 'h-full max-w-none' : 'h-[min(78vh,680px)] max-w-3xl')}
       >
-        <header className="flex shrink-0 items-center gap-3 border-b border-edge-muted px-4 py-3">
-          <div className="flex size-9 items-center justify-center rounded-xl bg-[var(--status-info-background)] text-status-info">
-            <Icon name="git-branch" className="size-4" aria-hidden />
-          </div>
-          <div className="min-w-0 flex-1">
-            <h2 className="truncate typography-ui-header font-semibold text-foreground">Agent Impact</h2>
-        <p className="truncate typography-meta text-muted-foreground">
-              {snapshot.summary.active + snapshot.summary.waiting} active or waiting · {report.touched} edited files · {report.conflicts.length} overlaps
-            </p>
-          </div>
-          <ButtonTooltip label={expanded ? 'Restore panel' : 'Expand panel'} side="bottom">
-            <Button type="button" variant="ghost" size="icon" aria-label={expanded ? 'Restore panel' : 'Expand panel'} onClick={() => setExpanded((value) => !value)}>
+        {historyNodes.map((node) => <ActivityCollector key={node.id} node={node} report={reportActivity} />)}
+        <header className="flex shrink-0 items-center gap-1 border-b border-edge-muted px-2 py-1.5">
+          <DialogTitle className="min-w-0 flex-1 truncate typography-ui-header">{t('agentImpact.title')}</DialogTitle>
+          <Select value={view} onValueChange={(value) => {
+            if (!value) return;
+            setView(value);
+            setSelected(null);
+          }}>
+            <SelectTrigger aria-label={t('agentImpact.title')} className="max-w-[50%]">
+              <SelectValue>{t(VIEW_LABELS[view])}</SelectValue>
+            </SelectTrigger>
+            <SelectContent>
+              {VIEW_IDS.map((id) => <SelectItem key={id} value={id}>{t(VIEW_LABELS[id])}</SelectItem>)}
+            </SelectContent>
+          </Select>
+          <ButtonTooltip label={expandLabel} side="bottom">
+            <Button type="button" variant="ghost" size="icon" aria-label={expandLabel}
+              aria-pressed={expanded} onClick={() => setExpanded(!expanded)}>
               <Icon name={expanded ? 'fullscreen-exit' : 'fullscreen'} className="size-4" aria-hidden />
             </Button>
           </ButtonTooltip>
-          <ButtonTooltip label={t('agentControlCenter.actions.close')} side="bottom">
-            <Button type="button" variant="ghost" size="icon" aria-label={t('agentControlCenter.actions.close')} onClick={onClose}>
+          <ButtonTooltip label={t('dialog.common.actions.close')} side="bottom">
+            <Button type="button" variant="ghost" size="icon" aria-label={t('dialog.common.actions.close')} onClick={onClose}>
               <Icon name="close" className="size-4" aria-hidden />
             </Button>
           </ButtonTooltip>
         </header>
-
-        {report.conflicts.length > 0 ? (
-          <section className="shrink-0 border-b border-edge-muted bg-[var(--status-warning-background)] px-4 py-3" aria-label="Shared files">
-            <div className="mb-2 flex items-center gap-2 typography-ui-label font-medium text-status-warning">
-              <Icon name="error-warning" className="size-4" aria-hidden />
-              {report.conflicts.length} shared file{report.conflicts.length === 1 ? '' : 's'} reported by multiple agents
+        <div className="min-h-0 flex-1 overflow-y-auto overlay-scrollbar-target p-3">
+          {failed.length > 0 ? (
+            <div className="mb-2 flex items-center gap-2 typography-meta text-muted-foreground">
+              {t('agentControlCenter.activity.error')}
+              <Button variant="outline" size="xs" onClick={() => failed.forEach((item) => item.reload())}>
+                {t('agentControlCenter.activity.retry')}
+              </Button>
             </div>
-            <div className="flex flex-col gap-1">
-              {report.conflicts.map(([path, agents]) => (
-                <div key={path} className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 rounded-lg bg-background/70 px-3 py-2">
-                  <code className="min-w-0 flex-1 break-all typography-meta text-foreground">{path}</code>
-                  <div className="flex flex-wrap gap-1">
-                    {agents.map((agent) => (
-                      <span key={agent.id} className="rounded-full bg-surface px-2 py-0.5 typography-micro text-muted-foreground">{agent.name}</span>
-                    ))}
-                  </div>
-                </div>
-              ))}
-            </div>
-          </section>
-        ) : null}
-
-        <div className="min-h-0 flex-1 overflow-y-auto p-4">
-          {activeNodes.length === 0 ? (
-            <div className="flex h-full flex-col items-center justify-center gap-2 text-center">
-              <Icon name="file-search" className="size-8 text-muted-foreground" aria-hidden />
-              <p className="typography-ui-label font-medium text-foreground">No active agents to inspect</p>
-              <p className="max-w-sm typography-meta text-muted-foreground">Start or resume agents to see the files they report editing.</p>
-            </div>
-          ) : visibleAgents.length === 0 ? (
-            <div className="flex h-full flex-col items-center justify-center gap-2 text-center">
-              <Icon name="file-search" className="size-8 text-muted-foreground" aria-hidden />
-              <p className="typography-ui-label font-medium text-foreground">No edited file paths reported yet</p>
-              <p className="max-w-md typography-meta text-muted-foreground">The view uses file paths reported by edit tools. Changes made inside shell commands may not be attributed to an agent.</p>
+          ) : null}
+          {selectedFile && selected ? (
+            <AgentFileReview key={selected.fileKey} changes={selectedFile} initialChangeId={selected.changeId}
+              snapshot={snapshot} onBack={() => setSelected(null)} onClose={onClose} onConversation={onConversation}
+              onActivity={(sessionId) => {
+                setSelected(null);
+                setAgentFilter(sessionId);
+                setView('timeline');
+              }}
+            />
+          ) : view === 'graph' ? (
+            <AgentImpactGraph
+              snapshot={snapshot}
+              activities={activities}
+              executionStartedAt={executionStartedAt}
+              reviewStatuses={reviewStatuses}
+              onSelectFile={openReview}
+              onSelectAgent={onDetails}
+              onSelectConversation={onConversation}
+            />
+          ) : view === 'file' || view === 'agent' || view === 'radar' ? (
+            <div className="mx-auto flex max-w-4xl flex-col gap-2">
+              {loading ? <p role="status" className="typography-meta text-muted-foreground">{t('agentControlCenter.activity.loading')}</p> : null}
+              {view === 'radar' ? (
+                <>
+                  <p className="typography-meta text-muted-foreground">{t('agentImpact.sharedExplanation')}</p>
+                  {shared.length === 0 && !loading ? (
+                    <p className="typography-meta text-muted-foreground">{t('agentControlCenter.activity.empty')}</p>
+                  ) : null}
+                  {shared.map(([key, changes]) => {
+                    const overlap = findRecordedOverlap(changes);
+                    return (
+                      <section key={key} className="oc-tile rounded-lg p-2">
+                        {renderFileButton(changes)}
+                        {overlap.length > 0 ? (
+                          <p className="px-2 typography-meta text-muted-foreground">{t('agentImpact.overlap', { lines: overlap.join(', ') })}</p>
+                        ) : null}
+                        {changes.map((change) => (
+                          <button key={change.id} type="button" onClick={() => openReview(change)}
+                            className="oc-tile-hover block w-full min-w-0 rounded px-2 py-1 text-start typography-meta"
+                            title={change.entry.prompt?.text ?? undefined}>
+                            <span dir="auto">{change.agent}</span>
+                            <span className="block truncate text-muted-foreground" dir="auto">
+                              {change.entry.prompt?.text ?? snapshot.nodesById.get(change.sessionId)?.assignedTask ?? t('common.unavailable')}
+                            </span>
+                            <span dir="ltr" className="block truncate tabular-nums text-muted-foreground">
+                              {[change.entry.timestamp, change.entry.endTimestamp]
+                                .map((time) => time === null ? t('common.unavailable') : timeFormatter.format(time)).join(' · ')}
+                            </span>
+                          </button>
+                        ))}
+                      </section>
+                    );
+                  })}
+                </>
+              ) : view === 'agent' ? (
+                [...byAgent].map(([key, changes]) => {
+                  const node = snapshot.nodesById.get(changes[0].sessionId);
+                  const byPrompt = new Map<string, AgentFileChange[]>();
+                  for (const change of changes) {
+                    const promptId = change.entry.prompt?.id ?? '';
+                    const group = byPrompt.get(promptId);
+                    if (group) group.push(change);
+                    else byPrompt.set(promptId, [change]);
+                  }
+                  return (
+                    <section key={key} className="oc-tile min-w-0 rounded-lg p-2">
+                      <h3 dir="auto" className="truncate px-2 typography-ui-label font-medium">{changes[0].agent} · {node?.sessionTitle}</h3>
+                      {[...byPrompt].map(([promptId, prompted]) => (
+                        <div key={promptId} className="mt-1">
+                          <p dir="auto" className="truncate px-2 typography-meta text-muted-foreground">
+                            {prompted[0].entry.prompt?.text ?? node?.assignedTask ?? t('common.unavailable')}
+                          </p>
+                          {[...groupAgentFileChanges(prompted).byFile.values()].map((file) => renderFileButton(file, true))}
+                        </div>
+                      ))}
+                    </section>
+                  );
+                })
+              ) : [...byFile.values()].map((file) => renderFileButton(file))}
+              {!loading && byFile.size === 0 && view !== 'radar' ? (
+                <p className="typography-meta text-muted-foreground">{t('agentImpact.noFiles')}</p>
+              ) : null}
             </div>
           ) : (
-            <div className="mx-auto flex w-full max-w-5xl flex-col gap-3">
-              {visibleAgents.map((agent) => (
-                <article key={agent.id} className="oc-tile rounded-xl p-3">
-                  <div className="mb-2 flex items-center gap-2">
-                    <span className="min-w-0 flex-1 truncate typography-ui-label font-medium text-foreground">{agent.name}</span>
-                    <AgentStatusBadge status={agent.status} compact />
-                    <span className="typography-micro text-muted-foreground">{agent.paths.length} file{agent.paths.length === 1 ? '' : 's'}</span>
-                  </div>
-                  <ul className="flex flex-col gap-1">
-                    {agent.paths.map((path) => {
-                      const shared = (report.owners.get(path)?.length ?? 0) > 1;
-                      return (
-                        <li key={path} className={cn('flex min-w-0 items-center gap-2 rounded-lg px-2.5 py-2', shared ? 'bg-[var(--status-warning-background)]' : 'bg-surface')}>
-                          <Icon name={shared ? 'error-warning' : 'file-edit'} className={cn('size-3.5 shrink-0', shared ? 'text-status-warning' : 'text-muted-foreground')} aria-hidden />
-                          <code className="min-w-0 flex-1 break-all typography-meta text-foreground">{path}</code>
-                          {shared ? <span className="shrink-0 typography-micro text-status-warning">Shared</span> : null}
-                        </li>
-                      );
-                    })}
-                  </ul>
-                </article>
-              ))}
-            </div>
+            <AgentExecutionView key={view} view={view} snapshot={snapshot} activities={activities}
+              executionStartedAt={executionStartedAt} agentFilter={agentFilter} onFilter={setAgentFilter}
+              onDetails={onDetails} onConversation={onConversation} onReview={openReview} />
           )}
+          {!selectedFile && historyNodes.length < nodes.length ? (
+            <Button variant="outline" size="sm" className="mt-2" onClick={() => setHistoryLimit(historyLimit + HISTORY_BATCH_SIZE)}>
+              {t('inlineComment.actions.showMore')}
+            </Button>
+          ) : null}
         </div>
-
-        <footer className="shrink-0 border-t border-edge-muted px-4 py-2 typography-micro text-muted-foreground">
-          File paths come from edit tool events. Shell-based changes may not be attributed to an agent.
-        </footer>
-      </section>
-    </div>
+      </DialogContent>
+    </Dialog>
   );
 };

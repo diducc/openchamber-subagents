@@ -244,13 +244,23 @@ describe('AgentControlCenter component integration', () => {
       agent: 'reviewer',
       time: { created: NOW - 10_000, updated: NOW - 1_000, busy: NOW - 8_000 },
     });
+    const newChat = makeSession('ses_new', 'New chat');
+    const historical = Array.from({ length: 51 }, (_, index) => makeSession(`ses_old_${index}`, 'Old chat', {
+      outcome: 'succeeded',
+      time: { created: NOW - 120_000, updated: NOW - 60_000, idle: NOW - 60_000 },
+    }));
+    const foreign = makeSession('ses_foreign', 'Different workspace', {
+      parentID: rootSession.id,
+      directory: '/repo/other',
+    });
+    const sessions = [rootSession, feSession, uiExplorer, reviewerSession, newChat, foreign, ...historical];
 
     useSessionUIStore.setState({
       currentSessionId: rootSession.id,
       currentSessionDirectory: DIR,
     });
 
-    useGlobalSessionsStore.getState().applySnapshot([rootSession, feSession, uiExplorer, reviewerSession], [], 'ready');
+    useGlobalSessionsStore.getState().applySnapshot(sessions, [], 'ready');
     replaceGlobalSessionStatusById(new Map([
       [feSession.id, { directory: DIR, status: { type: 'busy' } }],
       [reviewerSession.id, { directory: DIR, status: { type: 'busy' } }],
@@ -326,7 +336,7 @@ describe('AgentControlCenter component integration', () => {
     await flushUi(30);
 
     await act(async () => {
-      useGlobalSessionsStore.getState().applySnapshot([rootSession, feSession, uiExplorer, reviewerSession], [], 'ready');
+      useGlobalSessionsStore.getState().applySnapshot(sessions, [], 'ready');
       replaceGlobalSessionStatusById(new Map([
         [feSession.id, { directory: DIR, status: { type: 'busy' } }],
         [reviewerSession.id, { directory: DIR, status: { type: 'busy' } }],
@@ -356,11 +366,11 @@ describe('AgentControlCenter component integration', () => {
     expect(useAgentControlCenterStore.getState().isOpen).toBe(true);
 
     // 2. Summary counters match real mutually exclusive state: 1 active (fe), 1 waiting (rev), 1 done (root), 1 error (ui).
-    const statusGroup = host.querySelector('[role="group"][aria-label="All"]');
-    expect(statusGroup?.textContent).toContain('1Active');
-    expect(statusGroup?.textContent).toContain('1Waiting');
-    expect(statusGroup?.textContent).toContain('1Done');
-    expect(statusGroup?.textContent).toContain('1Errors');
+    const statusSummary = () => host.querySelector('[role="group"][aria-label="All"]')?.textContent;
+    expect(statusSummary()).toContain('1Active');
+    expect(statusSummary()).toContain('1Waiting');
+    expect(statusSummary()).toContain('1Done');
+    expect(statusSummary()).toContain('1Errors');
 
     // 3. Expand multi-level hierarchy: Main Orchestrator -> Frontend Implementation -> UI Explorer.
     const expandAll = host.querySelector<HTMLButtonElement>('button[aria-label="Expand all"]');
@@ -373,13 +383,16 @@ describe('AgentControlCenter component integration', () => {
     expect(host.querySelector('[data-agent-tree-row="ses_sub_fe"]')).not.toBeNull();
     expect(host.querySelector('[data-agent-tree-row="ses_sub_ui"]')).not.toBeNull();
     expect(host.querySelector('[data-agent-tree-row="ses_sub_rev"]')).not.toBeNull();
+    expect(host.querySelector('[data-agent-tree-row="ses_foreign"]')).toBeNull();
 
     // 4. Selecting subagent opens its Chat view in read-only mode WITHOUT changing main session.
     const feSelectBtn = host.querySelector<HTMLButtonElement>('[data-agent-tree-row="ses_sub_fe"] button[title*="Frontend Implementation"]');
     await act(async () => {
       feSelectBtn?.click();
     });
-    await flushUi(40);
+    for (let attempt = 0; attempt < 20 && !host.querySelector('[data-agent-chat-pane="ses_sub_fe"]')?.textContent?.includes('Inspect App.tsx component'); attempt += 1) {
+      await flushUi(30);
+    }
 
     expect(useAgentControlCenterStore.getState().selectedSessionId).toBe('ses_sub_fe');
     expect(useSessionUIStore.getState().currentSessionId).toBe('ses_root');
@@ -429,11 +442,24 @@ describe('AgentControlCenter component integration', () => {
     expect(useAgentControlCenterStore.getState().selectedSessionId).toBe('ses_root');
     expect(useSessionUIStore.getState().currentSessionId).toBe('ses_root');
 
-    // 7. Unavailable session recovery.
+    // A chat switch replaces the agent scope even while the old chat is running.
     await act(async () => {
-      useAgentControlCenterStore.getState().selectAgent('ses_missing');
+      useSessionUIStore.setState({ currentSessionId: newChat.id, currentSessionDirectory: DIR });
     });
     await flushUi(20);
-    expect(host.textContent).toContain('Session no longer available');
+    expect(statusSummary()).toContain('0Done');
+    expect(statusSummary()).toContain('0Active');
+    expect(statusSummary()).toContain('0Errors');
+    expect(host.querySelector('[data-agent-tree-row="ses_root"]')).toBeNull();
+    expect(host.querySelector('[data-agent-tree-row="ses_new"]')).not.toBeNull();
+    expect(host.querySelector('[data-agent-chat-pane="ses_sub_fe"]')).toBeNull();
+
+    await act(async () => {
+      useGlobalSessionsStore.getState().applySnapshot(sessions, [], 'ready');
+      useAgentControlCenterStore.getState().setScopeMode('workspace');
+    });
+    expect(host.querySelector('[data-agent-tree-row="ses_old_0"]')).not.toBeNull();
+    expect(host.querySelector('[data-agent-tree-row="ses_foreign"]')).toBeNull();
+    expect(statusSummary()).toContain('52Done');
   }, 20_000);
 });

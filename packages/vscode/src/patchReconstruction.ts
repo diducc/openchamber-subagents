@@ -130,3 +130,18 @@ export const fileSidesFromFullPatch = (patch: string): { original: string; modif
     modified: joinLines(hunk.newLines, hunk.newEndsWithoutNewline),
   };
 };
+
+// Each side has only the text recorded by the tool. A shared separator keeps
+// disjoint hunks distinct without adding lines from the live file.
+export const fileSidesFromRecordedPatch = (patch: string): { original: string; modified: string } | null => {
+  const hunks = parseUnifiedDiffHunks(patch, true);
+  if (hunks.length === 0) return null;
+  const original: string[] = [];
+  const modified: string[] = [];
+  for (const hunk of hunks) {
+    const header = hunks.length > 1 ? `@@ -${hunk.oldStart} +${hunk.newStart} @@\n` : '';
+    original.push(header + joinLines(hunk.oldLines, hunk.oldEndsWithoutNewline));
+    modified.push(header + joinLines(hunk.newLines, hunk.newEndsWithoutNewline));
+  }
+  return { original: original.join('\n'), modified: modified.join('\n') };
+};

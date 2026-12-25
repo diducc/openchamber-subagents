@@ -1,33 +1,17 @@
 import React from 'react';
-
+import { collectAgentFileChanges } from '@/lib/agentControlCenter/agentImpact';
 import { useSelectedAgentActivity } from '@/lib/agentControlCenter/useAgentControlCenterData';
-import type { AgentNode } from '@/lib/agentControlCenter/types';
+import type { AgentActivityEntry, AgentNode } from '@/lib/agentControlCenter/types';
 
-export type AgentImpactFiles = {
-  id: string;
-  name: string;
-  status: AgentNode['status'];
-  paths: string[];
-};
-
-export function useAgentImpactActivity(node: AgentNode, onFiles: (files: AgentImpactFiles) => void): void {
-  const { entries } = useSelectedAgentActivity(node, true);
-  const paths = React.useMemo(
-    () => [...new Set(entries.filter((entry) => entry.kind === 'tool_edit').flatMap((entry) => entry.filePaths ?? []))].sort(),
-    [entries],
-  );
-
-  React.useEffect(() => {
-    onFiles({ id: node.id, name: node.agentName, status: node.status, paths });
-  }, [node.agentName, node.id, node.status, onFiles, paths]);
+export function useAgentImpactActivity(node: AgentNode) {
+  const { entries, loadStatus, coversHistory, pending, reload } = useSelectedAgentActivity(node, true);
+  const changes = React.useMemo(() => collectAgentFileChanges(node, entries), [entries, node]);
+  return React.useMemo(() => ({ entries, changes, loadStatus, coversHistory, pending, reload }), [changes, coversHistory, entries, loadStatus, pending, reload]);
 }
 
-export function useCloseAgentImpactOnEscape(onClose: () => void): void {
-  React.useEffect(() => {
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [onClose]);
+export type AgentImpactActivity = ReturnType<typeof useAgentImpactActivity>;
+
+export function isExecutionActivity(entry: AgentActivityEntry, executionStartedAt: number | null): boolean {
+  return executionStartedAt === null
+    || (entry.timestamp === null ? entry.status === 'waiting' || entry.status === 'in_progress' : entry.timestamp >= executionStartedAt);
 }

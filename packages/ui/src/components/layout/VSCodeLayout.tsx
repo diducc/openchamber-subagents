@@ -38,6 +38,7 @@ import type { SessionContextUsage } from '@/stores/types/sessionTypes';
 import { useUIStore } from '@/stores/useUIStore';
 import { useAgentControlCenterStore } from '@/stores/useAgentControlCenterStore';
 import { AgentControlCenterCounter } from '@/components/agent-control-center/AgentControlCenterCounter';
+import { AgentProviderUsageWheel } from '@/components/agent-control-center/AgentProviderUsageWheel';
 import { useOnDemandComponent } from '@/hooks/useOnDemandComponent';
 import { useSessionListSync } from '@/components/session/sidebar/list/useSessionListSync';
 import { RunOverview } from '@/components/multirun/RunOverview';
@@ -84,6 +85,8 @@ export const VSCodeLayout: React.FC = () => {
   const toggleSessionsSidebar = useUIStore((state) => state.toggleSidebar);
   const containerRef = React.useRef<HTMLDivElement>(null);
   const currentSessionId = useSessionUIStore((state) => state.currentSessionId);
+  const chatDirectory = useSessionUIStore((state) => state.currentSessionDirectory
+    ?? (state.newSessionDraft.open ? state.newSessionDraft.directoryOverride : null));
   const sessions = useSessions();
   const globalActiveSessions = useGlobalSessionsStore((state) => state.activeSessions);
   const globalArchivedSessions = useGlobalSessionsStore((state) => state.archivedSessions);
@@ -148,8 +151,10 @@ export const VSCodeLayout: React.FC = () => {
       return;
     }
 
-    void vscodeApi.executeCommand('openchamber.setActiveSession', currentSessionId, activeSessionTitle);
-  }, [activeSessionTitle, currentSessionId, runtimeApis.vscode, showSessionsOnly]);
+    void vscodeApi.executeCommand('openchamber.setActiveSession', currentSessionId, activeSessionTitle, {
+      directory: chatDirectory ?? activeWorkspacePath,
+    });
+  }, [activeSessionTitle, activeWorkspacePath, chatDirectory, currentSessionId, runtimeApis.vscode, showSessionsOnly]);
 
   React.useEffect(() => {
     if (viewMode !== 'editor' || !currentSessionId || !activeSessionTitle) {
@@ -538,6 +543,14 @@ const VSCodeHeader: React.FC<VSCodeHeaderProps> = ({ title, showBack, onBack, on
   const { totalCost: sessionTotalCost } = useSubagentCostRollup(currentSessionId ?? null);
   const currentSessionMessages = useSessionMessages(currentSessionId ?? '');
   const currentSessionMessagesResolved = useSessionMessagesResolved(currentSessionId ?? '');
+  const configProviderId = useConfigStore((state) => state.currentProviderId);
+  const currentProviderId = React.useMemo(() => {
+    for (let i = currentSessionMessages.length - 1; i >= 0; i -= 1) {
+      const msg = currentSessionMessages[i];
+      if (msg.role === 'assistant' && msg.providerID) return msg.providerID;
+    }
+    return configProviderId || null;
+  }, [configProviderId, currentSessionMessages]);
   const workStatusPanelEnabled = useUIStore((state) => state.workStatusPanelEnabled);
   const setWorkStatusPanelEnabled = useUIStore((state) => state.setWorkStatusPanelEnabled);
   const workStatusPanelFits = useUIStore((state) => state.workStatusPanelFits);
@@ -735,6 +748,7 @@ const VSCodeHeader: React.FC<VSCodeHeaderProps> = ({ title, showBack, onBack, on
         <SessionsTabTitle title={title} />
       )}
       {isRenaming ? null : <div className="min-w-0 flex-1" />}
+      <AgentProviderUsageWheel providerId={currentProviderId} />
       {showArchiveToggle && (
         <button
           type="button"

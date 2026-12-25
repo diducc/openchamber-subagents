@@ -422,6 +422,8 @@ Two webview hosts, both rendering `renderVSCodeApp` → `VSCodeApp`
 
 VS Code restores a background tab before it loads the webview. The native read-only editor uses a virtual URI that is already visible in the tab list, so a sidebar click can reveal the saved tab in its own group even before its document opens. VS Code keeps the group and tab order. Workspace state maps the URI to a session id or draft target. On close, keep open or opening tabs and the last 20 closed session tabs for Reopen Closed Editor, matching VS Code's own recent-editor limit. Close events share one write queue; tabs waiting for their close to be recorded stay eligible for reopening. The URI's label gives unloaded tabs a readable title until the live title arrives. Sending a draft updates the mapping without changing the tab URI or the surface id that owns its editor comments. A draft requested for an explicit directory uses the same directory selection and validation as the New Session command, including when the folder is outside the VS Code workspace.
 
+The Agent Control Center editor follows the host's active chat ID, including switches between already open session tabs and a cleared selection. Its panel keeps the latest target so a webview reload can receive it again. The recorded-patch editor mode uses two virtual documents and does not read the file on disk.
+
 The old Agent Manager panel (its own provider, `AgentManagerView` and group store) is gone. It listed worktree sessions it never bootstrapped into sync, so its chats missed live events; runs now use the shared sidebar rows, run overview and composer.
 
 `VSCodeLayout` has two views: `sessions` and `chat`

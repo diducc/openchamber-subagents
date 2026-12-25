@@ -3,8 +3,8 @@ import type { Agent, Message, Part, Session, SessionStatus, TokenUsageInfo } fro
 import { getLastConversationMessage, isIncompleteAssistantTurn } from '@/lib/opencode/model';
 import type { ProjectEntry } from '@/lib/api/types';
 import { normalizePath } from '@/lib/pathNormalization';
-import { isOperatorChildSession, operatorChildParentId } from '@/lib/sessionOperatorChild';
-import { isWorkflowAgentSession, workflowAgentParentId } from '@/lib/sessionWorkflowMetadata';
+import { isOperatorChildSession } from '@/lib/sessionOperatorChild';
+import { isWorkflowAgentSession } from '@/lib/sessionWorkflowMetadata';
 import type { ProviderWithModelList } from '@/stores/config/types';
 import type { PendingBlockingRequests } from '@/sync/global-blocking-requests';
 import { summarizeOpenCodeError } from '@/sync/session-error-log';
@@ -14,6 +14,7 @@ import { readSubagentActivity } from '@/components/chat/work-status/subagentActi
 import { findSubagentTask } from '@/components/chat/subagents/subagentTask';
 import { sumTokenBreakdown } from '@/stores/utils/tokenUtils';
 import { normalizeDirectoryKey } from './agentTreeFilter';
+import { agentDirectoryKey, agentParentId } from './agentScope';
 import type {
   AgentControlStatus,
   AgentHierarchySnapshot,
@@ -80,9 +81,14 @@ export type BuildAgentHierarchyInput = {
   providersForDirectory: (directory: string | null) => readonly ProviderWithModelList[];
   agentsForDirectory: (directory: string | null) => readonly Agent[];
   showArchived?: boolean;
+  executionStartedAt?: number | null;
 };
 
 const IDLE_STATUS: SessionStatus = { type: 'idle' };
+
+export function isAgentOutcomeInExecution(node: AgentNode, executionStartedAt: number | null | undefined): boolean {
+  return executionStartedAt == null || (node.session.time.idle ?? 0) >= executionStartedAt;
+}
 
 const projectDisplayLabel = (project: ProjectEntry | undefined, directory: string | null): string | null => {
   if (project?.label?.trim()) return project.label.trim();
@@ -108,12 +114,6 @@ const matchProject = (
     }
   }
   return projectIdFallback ? projectsById.get(projectIdFallback) : undefined;
-};
-
-const resolveParentId = (session: Session): string | null => {
-  const explicit = session.parentID || operatorChildParentId(session.metadata) || workflowAgentParentId(session.metadata);
-  if (!explicit || explicit === session.id) return null;
-  return explicit;
 };
 
 const resolveKind = (session: Session, parentId: string | null): AgentSessionKind => {
@@ -341,21 +341,18 @@ const resolveStatus = (
   waitingReason: AgentWaitingReason | null,
   errorMessage: string | null,
   records: MountedSessionRecords | undefined,
-  isSubagent: boolean,
 ): AgentControlStatus => {
   if (waitingReason) return 'waiting';
   if (rawStatus.type === 'busy') return 'active';
+  if (session.outcome === 'interrupted') return 'idle';
   if (session.outcome === 'failed' || errorMessage !== null) return 'error';
 
-  const hasFinishedTurn = Boolean(
-    session.outcome === 'succeeded'
-    || session.time.idle !== undefined
-    || (records && records.messages.some((msg) => msg.role === 'assistant' && !isIncompleteAssistantTurn(msg)))
-    || (isSubagent && session.time.updated >= session.time.created && session.tokens && sumTokenBreakdown(session.tokens) > 0),
-  );
+  const last = getLastConversationMessage(records?.messages);
+  const hasFinishedTurn = session.outcome === 'succeeded'
+    || (last?.role === 'assistant' && !isIncompleteAssistantTurn(last) && !last.error);
 
   if (hasFinishedTurn) return 'completed';
-  return isSubagent ? 'completed' : 'idle';
+  return 'idle';
 };
 
 const resolveCurrentOperation = (
@@ -431,9 +428,7 @@ const resolveTiming = (
   timingSettledMs: number | undefined,
 ): ResolvedAgentTiming => {
   const isLive = status === 'active' || status === 'waiting';
-  const startedAt = timingStartedAt
-    ?? session.time.busy
-    ?? (session.time.created > 0 ? session.time.created : null);
+  const startedAt = timingStartedAt ?? session.time.busy ?? null;
 
   if (isLive) {
     return {
@@ -443,7 +438,7 @@ const resolveTiming = (
     };
   }
 
-  const finishedAt = session.time.idle ?? (session.time.updated >= (startedAt ?? 0) ? session.time.updated : null);
+  const finishedAt = session.time.idle ?? null;
   if (timingSettledMs !== undefined && Number.isFinite(timingSettledMs) && timingSettledMs >= 0) {
     return {
       startedAt,
@@ -457,22 +452,6 @@ const resolveTiming = (
       startedAt: session.time.busy,
       finishedAt: session.time.idle,
       elapsedMs: session.time.idle - session.time.busy,
-    };
-  }
-
-  if (status === 'idle') {
-    return {
-      startedAt,
-      finishedAt,
-      elapsedMs: null,
-    };
-  }
-
-  if (startedAt && finishedAt && finishedAt >= startedAt) {
-    return {
-      startedAt,
-      finishedAt,
-      elapsedMs: finishedAt - startedAt,
     };
   }
 
@@ -515,6 +494,7 @@ export function buildAgentHierarchySnapshot(input: BuildAgentHierarchyInput): Ag
     providersForDirectory,
     agentsForDirectory,
     showArchived = false,
+    executionStartedAt,
   } = input;
 
   const projectsByNormalizedPath = new Map<string, ProjectEntry>();
@@ -533,7 +513,7 @@ export function buildAgentHierarchySnapshot(input: BuildAgentHierarchyInput): Ag
   const childrenIdsMap = new Map<string, string[]>();
 
   for (const session of visibleSessions) {
-    const parentId = resolveParentId(session);
+    const parentId = agentParentId(session);
     parentIdBySession.set(session.id, parentId);
     if (parentId && sessionMap.has(parentId)) {
       const siblings = childrenIdsMap.get(parentId);
@@ -588,13 +568,15 @@ export function buildAgentHierarchySnapshot(input: BuildAgentHierarchyInput): Ag
     const agents = agentsForDirectory(directory);
 
     const statusEntry = statusById.get(session.id);
-    const rawStatus = statusEntry?.status ?? IDLE_STATUS;
-    const blocking = blockingBySession.get(session.id);
+    const directoryKey = agentDirectoryKey(session.directory);
+    const rawStatus = statusEntry && agentDirectoryKey(statusEntry.directory) === directoryKey ? statusEntry.status : IDLE_STATUS;
+    const blockingEntry = blockingBySession.get(session.id);
+    const blocking = blockingEntry && agentDirectoryKey(blockingEntry.directory) === directoryKey ? blockingEntry : undefined;
     const blockingCount = (blocking?.permissions.length ?? 0) + (blocking?.forms.length ?? 0) + (blocking?.pages.length ?? 0);
     const waitingReason = resolveWaitingReason(blocking, rawStatus);
     const assistantError = resolveLatestAssistantError(records?.messages);
     const errorMessage = assistantError ?? (session.outcome === 'failed' ? 'failed' : null);
-    const status = resolveStatus(session, rawStatus, waitingReason, errorMessage, records, isSubagent);
+    const status = resolveStatus(session, rawStatus, waitingReason, errorMessage, records);
 
     const { agentId, agentName } = resolveAgentIdentity(session, records?.messages, agents);
     const { providerId, providerName, modelId, modelName } = resolveModelAndProvider(session, records?.messages, providers);
@@ -648,7 +630,8 @@ export function buildAgentHierarchySnapshot(input: BuildAgentHierarchyInput): Ag
 
     rawNodesById.set(node.id, node);
     summary.total += 1;
-    summary[status] += 1;
+    const historicalOutcome = (status === 'completed' || status === 'error') && !isAgentOutcomeInExecution(node, executionStartedAt);
+    summary[historicalOutcome ? 'idle' : status] += 1;
   }
 
   const rollupMemo = new Map<string, RollupCounts>();
@@ -735,14 +718,17 @@ export function buildAgentHierarchySnapshot(input: BuildAgentHierarchyInput): Ag
   const projectFacets: AgentProjectFacet[] = [...projectFacetsMap.values()]
     .sort((a, b) => b.activeCount - a.activeCount || a.label.localeCompare(b.label));
 
+  const descendantsByRoot = new Map<string, number>();
+  for (const node of nodesById.values()) {
+    if (node.id !== node.rootId) descendantsByRoot.set(node.rootId, (descendantsByRoot.get(node.rootId) ?? 0) + 1);
+  }
   const rootFacets: AgentRootFacet[] = roots.map((root) => {
-    const subtreeChildCount = [...nodesById.values()].filter((n) => n.id !== root.id && n.rootId === root.id).length;
     const selfActive = root.status === 'active' || root.status === 'waiting' ? 1 : 0;
     return {
       id: root.id,
       label: root.sessionTitle,
       directory: root.directory,
-      childCount: subtreeChildCount,
+      childCount: descendantsByRoot.get(root.id) ?? 0,
       activeCount: selfActive + root.activeDescendantCount + root.waitingDescendantCount,
     };
   });

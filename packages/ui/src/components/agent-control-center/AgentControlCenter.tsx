@@ -56,7 +56,7 @@ export const AgentControlCenter: React.FC<AgentControlCenterProps> = ({
   const [containerRef, wideEnough] = useWidthAtLeast<HTMLDivElement>(SPLIT_BREAKPOINT_PX, SPLIT_BREAKPOINT_PX);
   const wide = !isMobile && wideEnough;
 
-  const { snapshot, treeItems, selectedNode, selectedUnavailable, isLoading } = useAgentControlCenterData();
+  const { snapshot, treeItems, selectedNode, isLoading, scopeKey, executionStartedAt } = useAgentControlCenterData(standalone);
   const {
     selectedSessionId,
     activeTab,
@@ -79,16 +79,16 @@ export const AgentControlCenter: React.FC<AgentControlCenterProps> = ({
   const [impactOpen, setImpactOpen] = React.useState(false);
 
   const fallbackNode = React.useMemo(() => {
-    if (!wide || selectedSessionId !== null || selectedUnavailable) return null;
+    if (!wide) return null;
     const firstLive = treeItems.find(
       (item) => item.node.status === 'active' || item.node.status === 'waiting',
     )?.node;
     if (firstLive) return firstLive;
     return treeItems[0]?.node ?? snapshot.roots[0] ?? null;
-  }, [selectedSessionId, selectedUnavailable, snapshot.roots, treeItems, wide]);
+  }, [snapshot.roots, treeItems, wide]);
 
   const activeNode = selectedNode ?? fallbackNode;
-  const showDetailOnCompact = selectedSessionId !== null;
+  const showDetailOnCompact = selectedNode !== null;
 
   const tabItems = React.useMemo<SortableTabsStripItem[]>(() => [
     {
@@ -172,73 +172,25 @@ export const AgentControlCenter: React.FC<AgentControlCenterProps> = ({
   ) : null;
 
   const impactButton = (
-    <ButtonTooltip label="Agent Impact" side="bottom">
+    <ButtonTooltip label={t('agentImpact.title')} side="bottom">
       <Button
         type="button"
-        variant="ghost"
-        size="icon"
+        variant="outline"
+        size="sm"
         onClick={() => setImpactOpen(true)}
-        aria-label="Open Agent Impact"
-        className="oc-quiet-icon shrink-0"
+        aria-label={t('agentImpact.title')}
+        aria-pressed={impactOpen}
+        className="shrink-0 gap-1.5"
       >
-        <Icon name="git-branch" className="size-4" aria-hidden />
+        <Icon name="git-branch" className="size-3.5" aria-hidden />
+        <span className="hidden @[260px]/acc-sidebar:inline @[480px]/acc-detail:inline">
+          {t('agentImpact.title')}
+        </span>
       </Button>
     </ButtonTooltip>
   );
 
   const renderDetailArea = () => {
-    if (selectedUnavailable) {
-      return (
-        <div className="flex h-full min-h-0 flex-col">
-          <div className="flex h-11 shrink-0 items-center justify-between gap-2 border-b border-edge-muted px-3">
-            <div className="flex min-w-0 items-center gap-1.5">
-              {!wide ? (
-                <ButtonTooltip label={t('agentControlCenter.selection.backToList')} side="bottom">
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => selectAgent(null)}
-                    aria-label={t('agentControlCenter.selection.backToList')}
-                    className="oc-quiet-icon shrink-0 px-1.5"
-                  >
-                    <Icon name="arrow-left" className="size-4" aria-hidden />
-                  </Button>
-                </ButtonTooltip>
-              ) : null}
-              <span className="truncate typography-ui-header font-medium text-foreground">
-                {t('agentControlCenter.title')}
-              </span>
-            </div>
-            {closeButton}
-          </div>
-
-          <div className="flex min-h-0 flex-1 items-center justify-center p-6">
-            <div className="oc-tile flex max-w-md flex-col items-center gap-3 rounded-xl px-6 py-5 text-center">
-              <Icon name="error-warning" className="size-7 text-status-warning" aria-hidden />
-              <div className="space-y-1">
-                <p className="typography-ui-label font-medium text-foreground">
-                  {t('agentControlCenter.selection.unavailableTitle')}
-                </p>
-                <p className="typography-meta text-muted-foreground">
-                  {t('agentControlCenter.selection.unavailableDescription')}
-                </p>
-              </div>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => selectAgent(null)}
-              >
-                <Icon name="arrow-left" className="size-3.5" aria-hidden />
-                <span>{t('agentControlCenter.selection.backToList')}</span>
-              </Button>
-            </div>
-          </div>
-        </div>
-      );
-    }
-
     if (!activeNode) {
       return (
         <div className="flex h-full min-h-0 flex-col">
@@ -318,7 +270,7 @@ export const AgentControlCenter: React.FC<AgentControlCenterProps> = ({
           />
 
           <div className="flex shrink-0 items-center gap-1.5">
-            {impactButton}
+            {!wide ? impactButton : null}
             {canStop ? (
               <ButtonTooltip label={t('agentControlCenter.actions.stop')} side="bottom">
                 <Button
@@ -436,7 +388,24 @@ export const AgentControlCenter: React.FC<AgentControlCenterProps> = ({
           </div>
         )}
       </div>
-      {impactOpen ? <AgentImpactPanel snapshot={snapshot} onClose={() => setImpactOpen(false)} /> : null}
+      {impactOpen ? (
+        <AgentImpactPanel
+          key={scopeKey}
+          snapshot={snapshot}
+          executionStartedAt={executionStartedAt}
+          onClose={() => setImpactOpen(false)}
+          onConversation={(node) => {
+            handleSelectNode(node);
+            setActiveTab('chat');
+            setImpactOpen(false);
+          }}
+          onDetails={(node) => {
+            handleSelectNode(node);
+            setActiveTab('details');
+            setImpactOpen(false);
+          }}
+        />
+      ) : null}
     </>
   );
 };

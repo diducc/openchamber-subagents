@@ -12,6 +12,7 @@ import {
   type MountedSessionRecords,
 } from './agentHierarchy';
 import type { AgentFilterOptions, AgentHierarchySnapshot } from './types';
+import { selectAgentScope } from './agentScope';
 
 const DEFAULT_TOKENS = { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } };
 
@@ -125,6 +126,26 @@ const requireNode = (snapshot: AgentHierarchySnapshot, id: string) => {
 };
 
 describe('buildAgentHierarchySnapshot', () => {
+  test('isolates sibling chats and folders, and excludes old results from new execution counters', () => {
+    const root = makeSession({ id: 'root', directory: 'C:\\repo\\app', time: { created: 1000, busy: 8000, updated: 8000 } });
+    const old = makeSession({ id: 'old', directory: 'c:/Repo/App/', parentID: root.id, outcome: 'succeeded',
+      time: { created: 2000, updated: 4000, idle: 4000 } });
+    const latest = makeSession({ id: 'latest', directory: 'C:/repo/app', parentID: root.id, outcome: 'succeeded',
+      time: { created: 8200, updated: 9000, idle: 9000 } });
+    const other = makeSession({ id: 'sibling-chat', directory: 'C:/repo/app' });
+    const foreign = makeSession({ id: 'foreign', directory: 'C:/repo/app-worktree', parentID: root.id });
+    const all = [old, latest, foreign, other, root, latest];
+    const scope = selectAgentScope(all, { mode: 'session', sessionId: latest.id, directory: latest.directory });
+    expect(scope.sessions.map((session) => session.id)).toEqual(['root', 'old', 'latest']);
+    const snapshot = buildAgentHierarchySnapshot(makeBaseInput({ sessions: scope.sessions, executionStartedAt: scope.startedAt }));
+    expect(snapshot.summary).toMatchObject({ total: 3, completed: 1 });
+    const newChat = selectAgentScope(all, { mode: 'session', sessionId: other.id, directory: other.directory });
+    expect(newChat.sessions.map((session) => session.id)).toEqual([other.id]);
+    expect(selectAgentScope(all, { mode: 'workspace', sessionId: other.id, directory: other.directory }).sessions)
+      .toEqual([old, latest, other, root]);
+    expect(selectAgentScope(all, { mode: 'session', sessionId: null, directory: other.directory }).sessions).toEqual([]);
+  });
+
   test('builds multi-level parent/child/grandchild nesting with depth and descendant rollups', () => {
     const root = makeSession({
       id: 'root-1',
@@ -417,16 +438,16 @@ describe('buildAgentHierarchySnapshot', () => {
     expect(snapshot.nodesById.get('s-err-msg')?.status).toBe('error');
     expect(snapshot.nodesById.get('s-err-msg')?.errorMessage).toBe('Upstream 502');
     expect(snapshot.nodesById.get('s-done-main')?.status).toBe('completed');
-    expect(snapshot.nodesById.get('s-done-sub')?.status).toBe('completed');
+    expect(snapshot.nodesById.get('s-done-sub')?.status).toBe('idle');
     expect(snapshot.nodesById.get('s-idle')?.status).toBe('idle');
 
     expect(snapshot.summary).toEqual({
       total: 9,
       active: 1,
       waiting: 3,
-      completed: 2,
+      completed: 1,
       error: 2,
-      idle: 1,
+      idle: 2,
     });
   });
 

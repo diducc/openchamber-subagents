@@ -101,7 +101,7 @@ const createProvider = () => {
     {
       extensionMode: 2,
       subscriptions: [],
-      extension: { packageJSON: { version: '1.0.0-test' } },
+      extension: { id: 'fedaykindev.openchamber', packageJSON: { version: '1.0.0-test' } },
       workspaceState: {
         get: (key) => storage.get(key),
         keys: () => [...storage.keys()],
@@ -153,6 +153,12 @@ describe('VS Code Agent Control Center panel and command policy', () => {
       && message.payload?.directory === '/work/alpha'
     ))).toBe(true);
 
+    provider.setAgentControlCenterSession('ses_next_chat');
+    expect(first.messages.at(-1)?.payload).toEqual({ sessionId: 'ses_next_chat', directory: null });
+    provider.setAgentControlCenterSession(null, '/work/beta');
+    expect(first.messages.at(-1)?.payload).toEqual({ sessionId: null, directory: '/work/beta' });
+    expect(first.reveal).toHaveBeenCalledTimes(1);
+
     first.dispose();
     provider.showAgentControlCenter({ sessionId: 'ses_sub_2' });
     expect(createWebviewPanel).toHaveBeenCalledTimes(2);
@@ -161,6 +167,10 @@ describe('VS Code Agent Control Center panel and command policy', () => {
 
   it('validates openchamber.openAgentControlCenter arguments through bridge command policy', () => {
     expect(allowedVSCodeCommandSchema.safeParse({ command: 'openchamber.openAgentControlCenter' }).success).toBe(true);
+    expect(allowedVSCodeCommandSchema.safeParse({
+      command: 'openchamber.setActiveSession',
+      args: [null, null, { directory: '/work/beta' }],
+    }).success).toBe(true);
     expect(allowedVSCodeCommandSchema.safeParse({
       command: 'openchamber.openAgentControlCenter',
       args: [{ sessionId: 'ses_1', directory: '/repo' }],

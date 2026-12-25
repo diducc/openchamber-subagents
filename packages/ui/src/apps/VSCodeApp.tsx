@@ -57,7 +57,9 @@ function VSCodeAgentControlCenter() {
   React.useEffect(() => {
     const initialSessionId = getVSCodeBootstrapConfig()?.initialSessionId?.trim();
     if (!initialSessionId) return;
-    useAgentControlCenterStore.getState().openControlCenter({
+    const center = useAgentControlCenterStore.getState();
+    if (center.hostTarget !== undefined) return;
+    center.setHostTarget({
       sessionId: initialSessionId,
       directory: getVSCodeBootstrapWorkspaceFolder(),
     });

@@ -251,11 +251,12 @@ export const AgentTreeSidebar: React.FC<{
   const {
     expandedIds,
     filters,
+    scopeMode,
+    setScopeMode,
     toggleExpanded,
     expandIds,
     collapseAll,
     setStatusFilter,
-    setProjectFilter,
     setRootSessionFilter,
     setSearchQuery,
     setShowArchived,
@@ -265,11 +266,12 @@ export const AgentTreeSidebar: React.FC<{
     useShallow((state) => ({
       expandedIds: state.expandedIds,
       filters: state.filters,
+      scopeMode: state.scopeMode,
+      setScopeMode: state.setScopeMode,
       toggleExpanded: state.toggleExpanded,
       expandIds: state.expandIds,
       collapseAll: state.collapseAll,
       setStatusFilter: state.setStatusFilter,
-      setProjectFilter: state.setProjectFilter,
       setRootSessionFilter: state.setRootSessionFilter,
       setSearchQuery: state.setSearchQuery,
       setShowArchived: state.setShowArchived,
@@ -284,8 +286,7 @@ export const AgentTreeSidebar: React.FC<{
   );
 
   const hasAdvancedFilters = Boolean(
-    filters.projectDirectory !== 'all'
-    || filters.rootSessionId !== 'all'
+    (scopeMode === 'workspace' && snapshot.nodesById.has(filters.rootSessionId))
     || filters.showArchived
     || filters.subagentsOnly,
   );
@@ -295,11 +296,6 @@ export const AgentTreeSidebar: React.FC<{
     || hasAdvancedFilters,
   );
 
-  const selectedProjectLabel = filters.projectDirectory === 'all'
-    ? t('agentControlCenter.filters.allProjects')
-    : snapshot.projects.find((project) => project.directory === filters.projectDirectory)?.label
-      ?? filters.projectDirectory;
-
   const selectedRootLabel = filters.rootSessionId === 'all'
     ? t('agentControlCenter.filters.allSessions')
     : snapshot.rootSessions.find((root) => root.id === filters.rootSessionId)?.label
@@ -307,7 +303,7 @@ export const AgentTreeSidebar: React.FC<{
 
   return (
     <aside
-      className={cn('flex h-full min-h-0 flex-col bg-background text-foreground', className)}
+      className={cn('@container/acc-sidebar flex h-full min-h-0 flex-col bg-background text-foreground', className)}
       aria-label={t('agentControlCenter.title')}
     >
       <div className="flex h-11 shrink-0 items-center gap-1.5 border-b border-edge-muted px-3">
@@ -348,6 +344,15 @@ export const AgentTreeSidebar: React.FC<{
       </div>
 
       <div className="flex shrink-0 flex-col gap-2 border-b border-edge-muted px-2.5 py-2">
+        <Select value={scopeMode} onValueChange={(value) => { if (value) setScopeMode(value); }}>
+          <SelectTrigger aria-label={t('agentImpact.scope')} className="max-w-full">
+            <SelectValue>{t(scopeMode === 'session' ? 'agentImpact.currentSession' : 'agentImpact.workspace')}</SelectValue>
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="session">{t('agentImpact.currentSession')}</SelectItem>
+            <SelectItem value="workspace">{t('agentImpact.workspace')}</SelectItem>
+          </SelectContent>
+        </Select>
         <div className="grid grid-cols-4 gap-1" role="group" aria-label={t('agentControlCenter.filters.allStatuses')}>
           {SUMMARY_PILLS.map((pill) => {
             const count = pill.countOf(snapshot);
@@ -439,29 +444,8 @@ export const AgentTreeSidebar: React.FC<{
 
         {filtersOpen ? (
           <div className="oc-tile flex flex-col gap-2 rounded-lg p-2">
-            {snapshot.projects.length > 0 ? (
-              <Select value={filters.projectDirectory} onValueChange={setProjectFilter}>
-                <SelectTrigger className="w-full">
-                  <SelectValue>{selectedProjectLabel}</SelectValue>
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">{t('agentControlCenter.filters.allProjects')}</SelectItem>
-                  {snapshot.projects.map((project) => (
-                    <SelectItem key={project.directory} value={project.directory}>
-                      <span className="flex min-w-0 items-center justify-between gap-2">
-                        <span className="truncate" dir="auto">{project.label}</span>
-                        <span className="shrink-0 tabular-nums typography-micro text-muted-foreground">
-                          {project.totalCount}
-                        </span>
-                      </span>
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            ) : null}
-
-            {snapshot.rootSessions.length > 1 ? (
-              <Select value={filters.rootSessionId} onValueChange={setRootSessionFilter}>
+            {scopeMode === 'workspace' && snapshot.rootSessions.length > 1 ? (
+              <Select value={snapshot.nodesById.has(filters.rootSessionId) ? filters.rootSessionId : 'all'} onValueChange={setRootSessionFilter}>
                 <SelectTrigger className="w-full">
                   <SelectValue>{selectedRootLabel}</SelectValue>
                 </SelectTrigger>

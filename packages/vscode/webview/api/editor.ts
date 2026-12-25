@@ -6,7 +6,7 @@ export const createVSCodeEditorAPI = (): EditorAPI => ({
   openFile: async (path: string, line?: number, column?: number) => {
     await sendBridgeMessage('editor:openFile', { path, line, column });
   },
-  openDiff: async (original: string, modified: string, label?: string, options?: { line?: number; patch?: string; snapshot?: boolean }) => {
+  openDiff: async (original, modified, label, options) => {
     await sendBridgeMessage('editor:openDiff', {
       original,
       modified,

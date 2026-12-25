@@ -17,10 +17,15 @@ const showSettingsArgsSchema = z.union([
 
 const closeSettingsArgsSchema = z.tuple([]);
 
+export const activeChatDirectorySchema = z.strictObject({
+  directory: z.string().trim().min(1).max(4096).nullable(),
+});
+
 const setActiveSessionArgsSchema = z.union([
   z.tuple([]),
   z.tuple([sessionIdSchema.nullish()]),
   z.tuple([sessionIdSchema.nullish(), sessionTitleSchema.nullish()]),
+  z.tuple([sessionIdSchema.nullish(), sessionTitleSchema.nullish(), activeChatDirectorySchema]),
 ]);
 
 export const openSessionInEditorArgsSchema = z.union([

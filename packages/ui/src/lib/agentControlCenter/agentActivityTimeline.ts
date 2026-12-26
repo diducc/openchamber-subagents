@@ -34,6 +34,19 @@ const FILE_EDIT_TOOLS = new Set<string>([
   OPENCODE_TOOLS.edit,
   OPENCODE_TOOLS.write,
   OPENCODE_TOOLS.patch,
+  'apply_patch',
+  'write_file',
+  'edit_file',
+  'create_file',
+  'multi_edit',
+  'str_replace',
+]);
+
+const SHELL_TOOLS = new Set<string>([
+  OPENCODE_TOOLS.shell,
+  OPENCODE_TOOLS.execute,
+  'bash',
+  'run_command',
 ]);
 
 const toolInputRecordSchema = z.record(z.string(), z.unknown());
@@ -51,7 +64,7 @@ const textInputField = (part: ToolPart, keys: readonly string[]): string | null 
 
 const extractToolFilePaths = (part: ToolPart): string[] => {
   const normalized = normalizeToolName(part.tool);
-  if (normalized === OPENCODE_TOOLS.patch) {
+  if (normalized === OPENCODE_TOOLS.patch || normalized === 'apply_patch') {
     return patchInputFiles(part.state.input);
   }
   const single = textInputField(part, ['filePath', 'file_path', 'path', 'target_file', 'filename', 'file']);
@@ -90,7 +103,7 @@ const classifyToolActivity = (part: ToolPart): AgentActivityKind => {
   const normalized = normalizeToolName(part.tool);
   if (FILE_READ_TOOLS.has(normalized)) return 'tool_read';
   if (FILE_EDIT_TOOLS.has(normalized)) return 'tool_edit';
-  if (normalized === OPENCODE_TOOLS.shell || normalized === OPENCODE_TOOLS.execute) return 'tool_shell';
+  if (SHELL_TOOLS.has(normalized)) return 'tool_shell';
   if (normalized === OPENCODE_TOOLS.subagent) return 'tool_subagent';
   return 'tool_other';
 };
@@ -286,8 +299,9 @@ export function buildAgentActivityTimeline(input: BuildAgentActivityInput): Agen
       const durationMs = startTs && endTs && endTs >= startTs ? endTs - startTs : null;
       const kind = classifyToolActivity(part);
       const filePaths = extractToolFilePaths(part);
-      const command = kind === 'tool_shell' ? textInputField(part, ['command', 'code']) ?? undefined : undefined;
+      const command = kind === 'tool_shell' ? textInputField(part, ['command', 'cmd', 'code']) ?? undefined : undefined;
       const metadata = 'metadata' in state ? state.metadata : undefined;
+      const hasFileMetadata = Array.isArray(metadata?.files) && metadata.files.length > 0;
       const childId = kind === 'tool_subagent' ? subagentSessionId(metadata) : undefined;
       const subagentLabel = kind === 'tool_subagent' ? subagentAgent(state.input) : undefined;
       const detailText = kind === 'tool_subagent'
@@ -309,6 +323,9 @@ export function buildAgentActivityTimeline(input: BuildAgentActivityInput): Agen
         ? extractShellFileChanges(command, state.status === 'running' || state.status === 'pending')
         : undefined;
 
+      const directChanges = kind === 'tool_edit' || hasFileMetadata ? readToolFileChanges(part, filePaths) : undefined;
+      const fileChanges = directChanges && directChanges.length > 0 ? directChanges : shellChanges;
+
       pushEntry({
         id: `part:tool:${message.id}:${callId}`,
         timestamp: startTs,
@@ -319,7 +336,7 @@ export function buildAgentActivityTimeline(input: BuildAgentActivityInput): Agen
         title: subagentLabel ? `${part.tool} (${subagentLabel})` : part.tool,
         detail: errorDetail ?? detailText,
         filePaths: filePaths.length > 0 ? filePaths : undefined,
-        fileChanges: kind === 'tool_edit' ? readToolFileChanges(part, filePaths) : shellChanges,
+        fileChanges,
         agent: message.agent || undefined,
         prompt,
         command,

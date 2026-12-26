@@ -36,12 +36,23 @@ export function readToolFileChanges(part: ToolPart, inputPaths: readonly string[
   });
   if (changes.length > 0) return changes;
 
-  const patch = inputPaths.length === 1 && !isPatchTool(tool) ? getToolFallbackDiff(metadata) : undefined;
+  const fileDiff = isRecord(metadata?.filediff) ? metadata.filediff : undefined;
+  const fileDiffPath = getApplyPatchFilePath(fileDiff);
+  if (fileDiffPath) {
+    const patch = getToolFallbackDiff(metadata);
+    return [{ path: fileDiffPath, operation: 'modified', patch: hasHunk(patch) ? patch : undefined, ...(isLive ? { live: true } : {}) }];
+  }
+
+  const normalizedTool = tool.trim().toLowerCase();
+  const isPatchLike = isPatchTool(tool) || normalizedTool === 'apply_patch';
+  const patch = inputPaths.length === 1 && !isPatchLike ? getToolFallbackDiff(metadata) : undefined;
   const output = state.status === 'completed' ? state.output : '';
-  const operation = isEditTool(tool) ? 'modified' : isWriteTool(tool)
-    ? output.startsWith('Created file successfully: ') ? 'added'
-      : output.startsWith('Wrote file successfully: ') ? 'modified' : 'write'
-    : 'patch';
+  const operation = isEditTool(tool) || normalizedTool === 'edit_file' || normalizedTool === 'str_replace'
+    ? 'modified'
+    : isWriteTool(tool) || normalizedTool === 'write_file' || normalizedTool === 'create_file'
+      ? output.startsWith('Created file successfully: ') ? 'added'
+        : output.startsWith('Wrote file successfully: ') ? 'modified' : 'write'
+      : 'patch';
   return inputPaths.map((path) => ({ path, operation, patch: hasHunk(patch) ? patch : undefined, ...(isLive ? { live: true } : {}) }));
 }
 

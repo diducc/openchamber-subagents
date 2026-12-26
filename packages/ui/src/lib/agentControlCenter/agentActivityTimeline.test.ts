@@ -612,4 +612,53 @@ describe('buildAgentActivityTimeline', () => {
     expect(changes[0]?.path).toBe('/workspace/app/src/live.ts');
     expect(changes[0]?.entry.prompt?.text).toBe('Update live.ts');
   });
+
+  test('extracts file changes from apply_patch and bash shell commands', () => {
+    const session = makeSession({ id: 'sess-apply', time: { created: 1000, updated: 2000 } });
+    const node = buildAgentHierarchySnapshot({
+      sessions: [session],
+      resolveSessionDirectory: (s) => s.directory,
+      statusById: new Map(),
+      blockingBySession: new Map(),
+      liveCallsBySession: new Map(),
+      timingStartedAt: new Map(),
+      timingSettledMs: new Map(),
+      mountedRecordsBySession: new Map(),
+      projects: [],
+      providersForDirectory: () => [],
+      agentsForDirectory: () => [],
+    }).nodesById.get('sess-apply');
+    if (!node) throw new Error('Expected node');
+
+    const reply = makeAssistantMsg('a-apply', 'sess-apply', 1200, { agent: 'general' });
+    const applyPatchPart = makeToolPart('ap-1', reply.id, 'sess-apply', 'apply_patch', {
+      status: 'completed',
+      input: { patchText: '*** Begin Patch\n*** Add File: rand-1.md\n+hello\n*** End Patch' },
+      output: 'applied',
+      time: { start: 1300, end: 1350 },
+      metadata: {
+        files: [{ path: 'rand-1.md', type: 'add', patch: '--- /dev/null\n+++ rand-1.md\n@@ -0,0 +1,1 @@\n+hello\n' }],
+      },
+    });
+    const bashPart = makeToolPart('sh-1', reply.id, 'sess-apply', 'bash', {
+      status: 'completed',
+      input: { command: 'rm -f rand-1.md' },
+      output: '',
+      time: { start: 1400, end: 1450 },
+    });
+
+    const entries = buildAgentActivityTimeline({
+      session,
+      messages: [reply],
+      partsByMessage: { [reply.id]: [applyPatchPart, bashPart] },
+      rawStatus: { type: 'idle' },
+      blocking: undefined,
+    });
+
+    const changes = collectAgentFileChanges(node, entries);
+    expect(changes.map((c) => [c.path, c.operation])).toEqual([
+      ['/workspace/app/rand-1.md', 'added'],
+      ['/workspace/app/rand-1.md', 'deleted'],
+    ]);
+  });
 });

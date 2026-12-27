@@ -1,63 +1,63 @@
-name: Publish VS Code Extension
+name: Agent Center VSIX
 
 on:
-  push:
-    tags:
-      - 'v*'
+  pull_request:
   workflow_dispatch:
+    inputs:
+      version:
+        description: Stable Marketplace version (MAJOR.MINOR.PATCH)
+        required: true
+        default: '0.1.0'
+        type: string
+      publish:
+        description: Publish to Marketplace (only after explicit approval)
+        required: true
+        default: false
+        type: boolean
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  publish:
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+  build:
+    runs-on: ubuntu-latest
     env:
-      VSCE_PAT: ${{ secrets.VSCE_PAT }}
-      OVSX_PAT: ${{ secrets.OVSX_PAT }}
+      VERSION: ${{ inputs.version || '0.1.0' }}
+      NODE_OPTIONS: --max-old-space-size=6144
+      VITE_DIDUCC_AGENT_CENTER: 'true'
     steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Setup bun
-        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-
-      - name: Setup Node.js
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      - uses: actions/checkout@v4
         with:
-          node-version: '26'
-
-      - name: Install dependencies
-        run: bun install --frozen-lockfile
-
-      - name: Build VS Code extension
-        run: bun run --cwd packages/vscode build
-
-      - name: Package extension
-        run: cd packages/vscode && bunx vsce package --no-dependencies
-
-      - name: Publish to VS Code Marketplace
-        if: ${{ env.VSCE_PAT != '' }}
-        run: cd packages/vscode && bunx vsce publish -p "$VSCE_PAT" --no-dependencies
-
-      - name: Publish to Open VSX
-        if: ${{ env.OVSX_PAT != '' }}
-        run: bunx ovsx publish packages/vscode/*.vsix -p "$OVSX_PAT"
-
-      - name: Upload VSIX artifact
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
         with:
-          name: openchamber-vscode-vsix
-          path: packages/vscode/*.vsix
-
-      - name: Attach VSIX to GitHub Release
-        if: startsWith(github.ref, 'refs/tags/')
-        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
+          bun-version: '1.4.5'
+      - uses: actions/setup-node@v4
         with:
-          files: packages/vscode/*.vsix
-          generate_release_notes: false
-          # The release workflow publishes the release once every platform is
-          # on it; uploading here must not publish the draft early.
-          draft: true
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          node-version: '24.24.0'
+      - run: bun install --frozen-lockfile
+      - run: bun run vscode:build
+      - run: node marketplace/package.mjs "$VERSION"
+      - run: python3 marketplace/verify.py "$VERSION"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: agent-center-vsix
+          path: marketplace-output/*.vsix
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    if: github.repository == 'diducc/openchamber-subagents' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.publish == true
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.24.0'
+      - uses: actions/download-artifact@v4
+        with:
+          name: agent-center-vsix
+          path: marketplace-output
+      - run: npx --yes @vscode/vsce@4.1.1 publish --oidc --packagePath marketplace-output/*.vsix

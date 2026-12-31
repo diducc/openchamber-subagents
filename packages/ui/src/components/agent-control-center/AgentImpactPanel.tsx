@@ -12,10 +12,12 @@ import { isAgentOutcomeInExecution } from '@/lib/agentControlCenter/agentHierarc
 import type { AgentHierarchySnapshot, AgentNode } from '@/lib/agentControlCenter/types';
 import { getCurrentIntlLocale, useI18n, type I18nKey } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
+import { useConfigStore } from '@/stores/useConfigStore';
 import { useAgentControlCenterStore } from '@/stores/useAgentControlCenterStore';
 import { AgentFileReview } from './AgentFileReview';
 import { AgentExecutionView } from './AgentExecutionView';
 import { AgentImpactGraph } from './AgentImpactGraph';
+import { AgentTaskBoard } from './AgentTaskBoard';
 
 const VIEW_LABELS = {
   graph: 'agentImpact.map',
@@ -43,18 +45,23 @@ const ActivityCollector = React.memo(function ActivityCollector({ node, report }
 export const AgentImpactPanel: React.FC<{
   snapshot: AgentHierarchySnapshot;
   executionStartedAt: number | null;
+  initialView: 'graph' | 'tasks';
+  onViewChange: (view: 'graph' | 'tasks') => void;
   onClose: () => void;
   onConversation: (node: AgentNode) => void;
   onDetails: (node: AgentNode) => void;
-}> = ({ snapshot, executionStartedAt, onClose, onConversation, onDetails }) => {
+  onActivity: (node: AgentNode) => void;
+}> = ({ snapshot, executionStartedAt, initialView, onViewChange, onClose, onConversation, onDetails, onActivity }) => {
   const { t } = useI18n();
-  const [expanded, setExpanded] = React.useState(false);
-  const [view, setView] = React.useState<View>('graph');
+  const [expanded, setExpanded] = React.useState(initialView === 'tasks');
+  const [view, setView] = React.useState<View>(initialView);
   const [selected, setSelected] = React.useState<{ fileKey: string; changeId?: string } | null>(null);
   const [agentFilter, setAgentFilter] = React.useState<string | null>(null);
   const [activities, setActivities] = React.useState<ReadonlyMap<string, AgentImpactActivity>>(new Map());
   const [historyLimit, setHistoryLimit] = React.useState(HISTORY_BATCH_SIZE);
   const reviewStatuses = useAgentControlCenterStore((state) => state.reviewStatuses);
+  const connected = useConfigStore((state) => state.isConnected);
+  const scopeMode = useAgentControlCenterStore((state) => state.scopeMode);
   const timeFormatter = React.useMemo(() => new Intl.DateTimeFormat(getCurrentIntlLocale(), {
     dateStyle: 'short',
     timeStyle: 'medium',
@@ -64,7 +71,8 @@ export const AgentImpactPanel: React.FC<{
     setActivities((current) => current.get(id) === activity ? current : new Map(current).set(id, activity));
   }, []);
 
-  const { byFile, byAgent, shared } = React.useMemo(() => {
+  const { byFile, byAgent, shared, changesBySession } = React.useMemo(() => {
+    const changesBySession = new Map<string, AgentFileChange[]>();
     const changes: AgentFileChange[] = [];
     for (const [id, node] of snapshot.nodesById) {
       const includeAllSubagentChanges = node.isSubagent && (
@@ -72,19 +80,20 @@ export const AgentImpactPanel: React.FC<{
         node.status === 'waiting' ||
         isAgentOutcomeInExecution(node, executionStartedAt)
       );
-      for (const change of activities.get(id)?.changes ?? []) {
-        if (includeAllSubagentChanges || isExecutionActivity(change.entry, executionStartedAt)) {
-          changes.push(change);
-        }
-      }
+      const sessionChanges = (activities.get(id)?.changes ?? []).filter((change) =>
+        includeAllSubagentChanges || isExecutionActivity(change.entry, executionStartedAt),
+      );
+      changesBySession.set(id, sessionChanges);
+      for (const change of sessionChanges) changes.push(change);
     }
     changes.sort((a, b) => (a.entry.endTimestamp ?? a.entry.timestamp ?? 0) - (b.entry.endTimestamp ?? b.entry.timestamp ?? 0));
-    return groupAgentFileChanges(changes);
+    return { ...groupAgentFileChanges(changes), changesBySession };
   }, [activities, executionStartedAt, snapshot.nodesById]);
 
   const selectedFile = selected ? byFile.get(selected.fileKey) : undefined;
   const nodes = [...snapshot.nodesById.values()];
-  const historyNodes = nodes.filter((node, index) => index < historyLimit || node.id === agentFilter || activities.has(node.id));
+  const historyNodes = nodes.filter((node, index) => index < historyLimit || node.id === agentFilter || activities.has(node.id)
+    || (view === 'tasks' && (node.status === 'active' || node.status === 'waiting')));
   const failed = historyNodes.flatMap(({ id }) => {
     const activity = activities.get(id);
     return activity?.loadStatus === 'error' ? [activity] : [];
@@ -126,7 +135,22 @@ export const AgentImpactPanel: React.FC<{
       >
         {historyNodes.map((node) => <ActivityCollector key={node.id} node={node} report={reportActivity} />)}
         <header className="flex shrink-0 items-center gap-1 border-b border-edge-muted px-2 py-1.5">
-          <DialogTitle className="min-w-0 flex-1 truncate typography-ui-header">{t('agentImpact.title')}</DialogTitle>
+          <DialogTitle className="min-w-0 flex-1 truncate typography-ui-header">{t(view === 'tasks' ? 'agentImpact.tasks' : 'agentImpact.title')}</DialogTitle>
+          {view === 'tasks' ? (
+            <Select value={scopeMode} onValueChange={(value) => {
+              if (value !== 'session' && value !== 'workspace') return;
+              onViewChange('tasks');
+              useAgentControlCenterStore.getState().setScopeMode(value);
+            }}>
+              <SelectTrigger aria-label={t('agentImpact.scope')} className="max-w-[35%]">
+                <SelectValue>{t(scopeMode === 'session' ? 'agentImpact.currentSession' : 'agentImpact.workspace')}</SelectValue>
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="session">{t('agentImpact.currentSession')}</SelectItem>
+                <SelectItem value="workspace">{t('agentImpact.workspace')}</SelectItem>
+              </SelectContent>
+            </Select>
+          ) : null}
           <Select value={view} onValueChange={(value) => {
             if (!value) return;
             setView(value);
@@ -243,6 +267,17 @@ export const AgentImpactPanel: React.FC<{
                 <p className="typography-meta text-muted-foreground">{t('agentImpact.noFiles')}</p>
               ) : null}
             </div>
+          ) : view === 'tasks' ? (
+            <>
+              {!connected || loading ? (
+                <p role="status" className="mb-3 typography-meta text-muted-foreground">
+                  {t(!connected ? 'agentImpact.board.disconnected' : 'agentControlCenter.activity.loading')}
+                </p>
+              ) : null}
+              <AgentTaskBoard snapshot={snapshot} activities={activities} executionStartedAt={executionStartedAt}
+                changesBySession={changesBySession} reviewStatuses={reviewStatuses}
+                onConversation={onConversation} onActivity={onActivity} onReview={openReview} />
+            </>
           ) : (
             <AgentExecutionView key={view} view={view} snapshot={snapshot} activities={activities}
               executionStartedAt={executionStartedAt} agentFilter={agentFilter} onFilter={setAgentFilter}

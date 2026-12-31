@@ -76,7 +76,7 @@ export const AgentControlCenter: React.FC<AgentControlCenterProps> = ({
   );
 
   const [stoppingId, setStoppingId] = React.useState<string | null>(null);
-  const [impactOpen, setImpactOpen] = React.useState(false);
+  const [impactView, setImpactView] = React.useState<'graph' | 'tasks' | null>(null);
 
   const fallbackNode = React.useMemo(() => {
     if (!wide) return null;
@@ -177,15 +177,32 @@ export const AgentControlCenter: React.FC<AgentControlCenterProps> = ({
         type="button"
         variant="outline"
         size="sm"
-        onClick={() => setImpactOpen(true)}
+        onClick={() => setImpactView('graph')}
         aria-label={t('agentImpact.title')}
-        aria-pressed={impactOpen}
+        aria-pressed={impactView === 'graph'}
         className="shrink-0 gap-1.5"
       >
         <Icon name="git-branch" className="size-3.5" aria-hidden />
         <span className="hidden @[260px]/acc-sidebar:inline @[480px]/acc-detail:inline">
           {t('agentImpact.title')}
         </span>
+      </Button>
+    </ButtonTooltip>
+  );
+
+  const boardButton = (
+    <ButtonTooltip label={t('agentImpact.tasks')} side="bottom">
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        onClick={() => setImpactView('tasks')}
+        aria-label={t('agentImpact.tasks')}
+        aria-pressed={impactView === 'tasks'}
+        className="shrink-0 gap-1.5"
+      >
+        <Icon name="layout-column" className="size-3.5" aria-hidden />
+        <span className="hidden @[480px]/acc-detail:inline">{t('agentImpact.tasks')}</span>
       </Button>
     </ButtonTooltip>
   );
@@ -270,7 +287,7 @@ export const AgentControlCenter: React.FC<AgentControlCenterProps> = ({
           />
 
           <div className="flex shrink-0 items-center gap-1.5">
-            {!wide ? impactButton : null}
+            {!wide ? <>{boardButton}{impactButton}</> : null}
             {canStop ? (
               <ButtonTooltip label={t('agentControlCenter.actions.stop')} side="bottom">
                 <Button
@@ -366,7 +383,7 @@ export const AgentControlCenter: React.FC<AgentControlCenterProps> = ({
                 selectedSessionId={activeNode?.id ?? selectedSessionId}
                 isLoading={isLoading}
                 onSelectAgent={handleSelectNode}
-                headerAction={impactButton}
+                headerAction={<>{boardButton}{impactButton}</>}
               />
             </ResizableSidebarColumn>
             <div className="min-h-0 min-w-0 flex-1">{renderDetailArea()}</div>
@@ -382,27 +399,34 @@ export const AgentControlCenter: React.FC<AgentControlCenterProps> = ({
                 selectedSessionId={selectedSessionId}
                 isLoading={isLoading}
                 onSelectAgent={handleSelectNode}
-                headerAction={<>{impactButton}{closeButton}</>}
+                headerAction={<>{boardButton}{impactButton}{closeButton}</>}
               />
             )}
           </div>
         )}
       </div>
-      {impactOpen ? (
+      {impactView ? (
         <AgentImpactPanel
           key={scopeKey}
+          initialView={impactView}
+          onViewChange={setImpactView}
           snapshot={snapshot}
           executionStartedAt={executionStartedAt}
-          onClose={() => setImpactOpen(false)}
+          onClose={() => setImpactView(null)}
           onConversation={(node) => {
             handleSelectNode(node);
             setActiveTab('chat');
-            setImpactOpen(false);
+            setImpactView(null);
+          }}
+          onActivity={(node) => {
+            handleSelectNode(node);
+            setActiveTab('activity');
+            setImpactView(null);
           }}
           onDetails={(node) => {
             handleSelectNode(node);
             setActiveTab('details');
-            setImpactOpen(false);
+            setImpactView(null);
           }}
         />
       ) : null}

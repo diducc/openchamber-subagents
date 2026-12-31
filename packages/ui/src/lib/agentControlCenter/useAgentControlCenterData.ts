@@ -331,6 +331,7 @@ export type SelectedAgentActivityData = {
   entries: AgentActivityEntry[];
   loadStatus: 'idle' | 'loading' | 'ready' | 'error';
   coversHistory: boolean;
+  latestPrompt: { id: string; text: string | null } | null;
   pending: readonly { id: string; text: string | null }[];
   reload: () => void;
 };
@@ -376,10 +377,21 @@ export function useSelectedAgentActivity(node: AgentNode | null, active: boolean
       : [],
   ), [messages, partsByMessage]);
 
+  const latestPrompt = React.useMemo(() => {
+    for (let index = messages.length - 1; index >= 0; index -= 1) {
+      const message = messages[index];
+      if (message.role === 'user' && !message.pending) {
+        return { id: message.id, text: userPromptText(partsByMessage[message.id] ?? []) };
+      }
+    }
+    return null;
+  }, [messages, partsByMessage]);
+
   return {
     entries,
     loadStatus: loadState.status,
     coversHistory: loadState.resolved && loadState.complete,
+    latestPrompt,
     pending,
     reload,
   };

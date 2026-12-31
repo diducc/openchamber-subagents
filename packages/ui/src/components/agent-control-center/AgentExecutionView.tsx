@@ -5,22 +5,13 @@ import { Button } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { isExecutionActivity, type AgentImpactActivity } from '@/hooks/useAgentImpactPanel';
 import type { AgentFileChange } from '@/lib/agentControlCenter/agentImpact';
-import { isAgentOutcomeInExecution } from '@/lib/agentControlCenter/agentHierarchy';
 import { resolveAgentNodeLiveElapsedMs, useElapsedTicker } from '@/lib/agentControlCenter/useAgentControlCenterData';
-import type { AgentControlStatus, AgentHierarchySnapshot, AgentNode } from '@/lib/agentControlCenter/types';
-import { getCurrentIntlLocale, useI18n, type I18nKey } from '@/lib/i18n';
+import type { AgentHierarchySnapshot, AgentNode } from '@/lib/agentControlCenter/types';
+import { getCurrentIntlLocale, useI18n } from '@/lib/i18n';
 import { getRelativeFilePath } from '@/lib/path-utils';
 import { resolveActivityTitle } from './AgentActivityFeed';
 import { AgentStatusBadge } from './AgentStatusBadge';
 import { formatAgentOperationSummary } from './agentFormatters';
-
-const TASK_STATES = {
-  active: 'agentControlCenter.status.active',
-  waiting: 'agentControlCenter.status.waiting',
-  completed: 'agentControlCenter.status.completed',
-  error: 'agentControlCenter.activity.failed',
-} as const satisfies Record<Exclude<AgentControlStatus, 'idle'>, I18nKey>;
-const TASK_COLUMNS = Object.keys(TASK_STATES) as Array<keyof typeof TASK_STATES>;
 
 function Elapsed({ node }: { node: AgentNode }) {
   const { t } = useI18n();
@@ -32,7 +23,7 @@ function Elapsed({ node }: { node: AgentNode }) {
 export function AgentExecutionView({
   view, snapshot, activities, executionStartedAt, agentFilter, onFilter, onDetails, onConversation, onReview,
 }: {
-  view: 'timeline' | 'map' | 'analytics' | 'tasks';
+  view: 'timeline' | 'map' | 'analytics';
   snapshot: AgentHierarchySnapshot;
   activities: ReadonlyMap<string, AgentImpactActivity>;
   executionStartedAt: number | null;
@@ -226,43 +217,4 @@ export function AgentExecutionView({
     );
   }
 
-  const pending = nodes.flatMap((node) => (activities.get(node.id)?.pending ?? []).map((prompt) => ({ node, prompt })));
-  const taskNodes = nodes.filter((node) => node.status === 'active' || node.status === 'waiting'
-    || ((node.status === 'completed' || node.status === 'error') && isAgentOutcomeInExecution(node, executionStartedAt)));
-  if (!pending.length && taskNodes.length === 0) return empty;
-  return (
-    <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-      {pending.length > 0 ? (
-        <section className="min-w-0 space-y-1">
-          <h3 className="typography-ui-label font-medium">{t('chat.todo.pending')} · {pending.length}</h3>
-          {pending.map(({ node, prompt }) => (
-            <button key={`${node.id}:${prompt.id}`} type="button" className="oc-tile oc-tile-hover block w-full min-w-0 rounded-lg p-2 text-start"
-              onClick={() => onConversation(node)}>
-              <span dir="auto" className="block truncate typography-meta">{prompt.text ?? missing}</span>
-              <span dir="auto" className="block truncate typography-meta text-muted-foreground">
-                {[node.agentName, node.parentTitle].filter(Boolean).join(' · ')}
-              </span>
-            </button>
-          ))}
-        </section>
-      ) : null}
-      {TASK_COLUMNS.map((status) => {
-        const tasks = taskNodes.filter((node) => node.status === status);
-        return (
-          <section key={status} className="min-w-0 space-y-1">
-            <h3 className="typography-ui-label font-medium">{t(TASK_STATES[status])} · {tasks.length}</h3>
-            {tasks.map((node) => (
-              <button key={node.id} type="button" className="oc-tile oc-tile-hover block w-full min-w-0 rounded-lg p-2 text-start"
-                onClick={() => onDetails(node)}>
-                <span dir="auto" className="block truncate typography-meta" title={node.assignedTask ?? undefined}>{node.assignedTask ?? node.sessionTitle}</span>
-                <span dir="auto" className="block truncate typography-meta text-muted-foreground">
-                  {[node.agentName, node.parentTitle].filter(Boolean).join(' · ')}
-                </span>
-              </button>
-            ))}
-          </section>
-        );
-      })}
-    </div>
-  );
 }

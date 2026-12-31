@@ -115,17 +115,27 @@ describe('AgentControlCenter component integration', () => {
       if (url.pathname.includes('warming')) {
         return Response.json({ revision: 0, enabled: false, minutes: 0, sessions: [] });
       }
+      if (url.pathname.endsWith('/session/ses_sub_fe/inbox')) {
+        return Response.json({ data: [{
+          id: 'msg_03_queued',
+          sessionID: 'ses_sub_fe',
+          type: 'user',
+          delivery: 'queue',
+          time: { created: NOW - 1_000 },
+          payload: { text: 'Follow up with accessibility checks' },
+        }] });
+      }
       if (url.pathname.includes('/session/ses_sub_fe/message')) {
         return Response.json({
           data: [
             {
-              id: 'msg_u1',
+              id: 'msg_01_user',
               type: 'user',
               time: { created: NOW - 15_000 },
               text: 'Inspect App.tsx component',
             },
             {
-              id: 'msg_a1',
+              id: 'msg_02_assistant',
               type: 'assistant',
               time: { created: NOW - 12_000 },
               agent: 'frontend',
@@ -144,6 +154,17 @@ describe('AgentControlCenter component integration', () => {
                 },
                 {
                   type: 'tool',
+                  id: 'call_write_summary',
+                  name: 'write',
+                  time: { created: NOW - 8_000, ran: NOW - 8_000, completed: NOW - 7_000 },
+                  state: {
+                    status: 'completed',
+                    input: { filePath: 'src/summary.ts', content: 'export const summary = true;' },
+                    content: [{ type: 'text', text: 'Created file successfully: src/summary.ts' }],
+                  },
+                },
+                {
+                  type: 'tool',
                   id: 'call_edit_dash',
                   name: 'edit',
                   time: { created: NOW - 4_000, ran: NOW - 4_000 },
@@ -154,7 +175,7 @@ describe('AgentControlCenter component integration', () => {
                 },
               ],
             },
-          ],
+          ].reverse(),
           cursor: {},
         });
       }
@@ -207,6 +228,7 @@ describe('AgentControlCenter component integration', () => {
     const { TooltipProvider } = await import('@/components/ui/tooltip');
     const { SyncProvider } = await import('@/sync/sync-context');
     const { useGlobalSessionsStore } = await import('@/stores/useGlobalSessionsStore');
+    const { applySessionLiveWorkEvents } = await import('@/sync/session-live-work');
     const { replaceGlobalSessionStatusById } = await import('@/sync/global-session-status');
     const { applyGlobalBlockingRequestEvents, resetGlobalBlockingRequests } = await import('@/sync/global-blocking-requests');
     const { useSessionUIStore } = await import('@/sync/session-ui-store');
@@ -441,6 +463,89 @@ describe('AgentControlCenter component integration', () => {
     await flushUi(20);
     expect(useAgentControlCenterStore.getState().selectedSessionId).toBe('ses_root');
     expect(useSessionUIStore.getState().currentSessionId).toBe('ses_root');
+
+    const taskBoard = host.querySelector<HTMLButtonElement>('button[aria-label="Task board"]');
+    expect(taskBoard).not.toBeNull();
+    await act(async () => taskBoard?.click());
+    await flushUi();
+
+    const column = (label: string) => {
+      const heading = [...document.querySelectorAll('[role="dialog"] h3')].find((item) => item.textContent?.startsWith(label));
+      expect(heading).toBeDefined();
+      return heading?.closest('section');
+    };
+    expect(column('To do')?.textContent).toContain('Follow up with accessibility checks');
+    expect(column('In progress')?.textContent).toContain('Inspect App.tsx component');
+    await act(async () => {
+      applySessionLiveWorkEvents([
+        {
+          type: 'message.part.updated',
+          properties: {
+            sessionID: feSession.id,
+            part: {
+              id: 'tool_live', sessionID: feSession.id, messageID: 'msg_02_assistant', callID: 'tool_live',
+              type: 'tool', tool: 'edit', state: { status: 'pending', input: {}, raw: '' },
+            },
+          },
+        },
+        {
+          type: 'message.part.delta',
+          properties: {
+            sessionID: feSession.id, messageID: 'msg_02_assistant', partID: 'tool_live',
+            field: 'raw', delta: '{"filePath":"src/LiveDashboard.tsx"}',
+          },
+        },
+      ]);
+    });
+    expect(column('In progress')?.textContent).toContain('src/LiveDashboard.tsx');
+    expect(column('Awaiting review')?.textContent).toContain('npm test');
+    expect(column('Completed')?.textContent).toContain('Main Orchestrator');
+    expect(column('Errors')?.textContent).toContain('UI Explorer');
+
+    await act(async () => {
+      applyGlobalBlockingRequestEvents(DIR, [{
+        type: 'permission.replied',
+        properties: { sessionID: reviewerSession.id, requestID: 'perm_1' },
+      }]);
+    });
+    expect(column('Awaiting review')?.textContent).not.toContain('Code Reviewer');
+    expect(column('In progress')?.textContent).toContain('Code Reviewer');
+    const activeReviewer = [...(column('In progress')?.querySelectorAll('button') ?? [])]
+      .find((button) => button.textContent?.includes('Code Reviewer'));
+    expect(activeReviewer).toBeDefined();
+    await act(async () => activeReviewer?.click());
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(useAgentControlCenterStore.getState().selectedSessionId).toBe(reviewerSession.id);
+    expect(useAgentControlCenterStore.getState().activeTab).toBe('activity');
+    expect(useSessionUIStore.getState().currentSessionId).toBe(rootSession.id);
+
+    await act(async () => taskBoard?.click());
+    await flushUi();
+    await act(async () => {
+      useGlobalSessionsStore.getState().applySnapshot(sessions.map((session) => session.id === feSession.id ? {
+        ...session,
+        outcome: 'succeeded',
+        time: { ...session.time, updated: NOW, idle: NOW },
+      } : session), [], 'ready');
+      replaceGlobalSessionStatusById(new Map());
+    });
+    const review = [...(column('Awaiting review')?.querySelectorAll('button') ?? [])]
+      .find((button) => button.textContent === 'Review changes');
+    await flushUi(100);
+    expect(column('Awaiting review')?.textContent).toContain('Inspect App.tsx component');
+    expect(review).toBeDefined();
+    await act(async () => review?.click());
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain('src/summary.ts');
+    const dialogButton = (text: string) => {
+      const button = [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')]
+        .find((item) => item.textContent?.trim() === text || item.getAttribute('aria-label') === text);
+      expect(button).toBeDefined();
+      return button;
+    };
+    await act(async () => dialogButton('Approve')?.click());
+    await act(async () => dialogButton('Back')?.click());
+    expect(column('Completed')?.textContent).toContain('Inspect App.tsx component');
+    await act(async () => dialogButton('Close')?.click());
 
     // A chat switch replaces the agent scope even while the old chat is running.
     await act(async () => {

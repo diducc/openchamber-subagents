@@ -13,6 +13,9 @@ This module owns the UI components for monitoring and interacting with active, w
 - Tree indentation, hairline hierarchy guides, timeline rails, and directional icons use logical CSS properties (`paddingInlineStart`, `insetInlineStart`, `border-s`, `ms-`, `me-`) so layouts mirror in RTL locales while technical identifiers, paths, commands, token figures, and timestamps keep explicit `dir="ltr"`.
 - Compact containers narrower than 580px (or mobile viewports) switch from a resizable split master-detail layout to a single-pane drilldown between the hierarchy tree and the detail header.
 
+- The task board shows echoed queued prompts, live session tasks, and recorded outcomes for the selected scope. Failed outcomes stay visible outside the four workflow columns. Retry waits remain in progress. Human requests and unapproved recorded file changes from a completed task's latest prompt appear under Awaiting review. Approving those changes through file review moves the task to Completed.
+- The board uses the existing live status, tool, transcript, and review subscriptions. It prioritizes transcript loads for active and waiting agents and loads remaining history in batches. A lost connection labels the displayed state as last known.
+
 ## Decisions
 
 ### Why selection fallback runs during render rather than in an effect

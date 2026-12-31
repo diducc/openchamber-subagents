@@ -4,9 +4,9 @@ import { useSelectedAgentActivity } from '@/lib/agentControlCenter/useAgentContr
 import type { AgentActivityEntry, AgentNode } from '@/lib/agentControlCenter/types';
 
 export function useAgentImpactActivity(node: AgentNode) {
-  const { entries, loadStatus, coversHistory, pending, reload } = useSelectedAgentActivity(node, true);
+  const { entries, loadStatus, coversHistory, latestPrompt, pending, reload } = useSelectedAgentActivity(node, true);
   const changes = React.useMemo(() => collectAgentFileChanges(node, entries), [entries, node]);
-  return React.useMemo(() => ({ entries, changes, loadStatus, coversHistory, pending, reload }), [changes, coversHistory, entries, loadStatus, pending, reload]);
+  return React.useMemo(() => ({ entries, changes, loadStatus, coversHistory, latestPrompt, pending, reload }), [changes, coversHistory, entries, latestPrompt, loadStatus, pending, reload]);
 }
 
 export type AgentImpactActivity = ReturnType<typeof useAgentImpactActivity>;

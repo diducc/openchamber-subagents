@@ -374,6 +374,9 @@ const resolveCurrentOperation = (
   }
   if (status !== 'active') return null;
 
+  const runningTool = liveCalls?.running.at(-1);
+  if (runningTool) return resolveLiveToolOperation(runningTool);
+
   if (records) {
     const partsMap: Record<string, Part[]> = {};
     for (const [messageId, parts] of Object.entries(records.partsByMessage)) {
